@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Pietto: Preview Project SQL (Module)** leaves the location out of the
+  report line of a diagnostic without a source path, as pietto 0.2.1 and later
+  leave it out of their own `--format text` output:
+  `PIE-S2102 error: Unknown field: emial` instead of
+  `None:1:1 PIE-S2102 error: Unknown field: emial`.
+
 ## 0.4.0 (2026-11-13)
 
 - With pietto 0.1.11, the editor gets the language server's hover, go to
@@ -74,7 +82,7 @@
 - A preview whose interpreter cannot be started at all, such as an empty
   `pietto.pythonPath`, shows an error message with the cause.
 
-## 0.3.0 (candidate)
+## 0.3.0 (not released; first shipped in 0.4.0)
 
 - **Pietto: Preview PostgreSQL SQL (Single File)** opens one PostgreSQL SQL
   artifact for a saved, unchanged `.pietto` file. It invokes the public

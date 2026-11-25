@@ -89,8 +89,9 @@ project. Every diagnostic comes from the real `pietto lsp`. The steps of the
 SQL previews, quick fixes, Pietto Models and target diagnostics are named in
 `tests/host/index.ts`, and each run writes every step that runs with its
 details to `artifacts/host-results.json` (`artifacts/vsix-host-results.json`
-for `test:vsix`); a step that the server's capabilities skip prints its
-`SKIP` line only and is not written there.
+for `test:vsix`). In these 0.4.0 runs a step that the server's capabilities
+skipped printed its `SKIP` line only and was not written there; after 0.4.0
+the results file also lists each `SKIP` line.
 
 ### Diagnostics and the server
 
@@ -136,7 +137,9 @@ for `test:vsix`); a step that the server's capabilities skip prints its
 ### pietto 0.1.11 editor features
 
 Each of these steps runs only when the server announces its capability; with
-pietto 0.1.10 each printed `SKIP` instead.
+pietto 0.1.10 each printed `SKIP` instead. Step 17 is the exception: it is not
+capability-gated and ran with both versions; only how it shows the restored
+root depends on definitions.
 
 12. **Hover, definition, outline.** In `facts.pietto`, hover on the `User` of
    `owner: User` shows `shape User`; definition of that `User` and of

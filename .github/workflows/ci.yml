@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         # 0.1.10 is the minimum; 0.1.11 adds the editor features.
-        pietto: ['0.1.10', '0.1.11']
+        pietto: ['0.1.10', '0.1.11', '0.1.12', '0.2.0', '0.2.1', '0.2.2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,5 +35,40 @@ jobs:
           python -m venv "$RUNNER_TEMP/pietto"
           "$RUNNER_TEMP/pietto/bin/python" -m pip install "pietto==${{ matrix.pietto }}"
           echo "PIETTO_TEST_PYTHON=$RUNNER_TEMP/pietto/bin/python" >> "$GITHUB_ENV"
-      # The host suites need a display, so they run locally only (README).
+      # On Linux the host suites need a display, so they run in the Windows job (README).
       - run: node --test out/tests/*.test.js
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # .local/pietto-venv is the interpreter the tests use when PIETTO_TEST_PYTHON is unset.
+      - name: Install the pietto 0.2.2 wheel from PyPI
+        run: |
+          python -m venv .local/pietto-venv
+          .local/pietto-venv/Scripts/python.exe -m pip install --only-binary=pietto "pietto==0.2.2"
+      - run: node --test out/tests/*.test.js
+      - run: npm run test:host
+      - run: npm run test:restricted
+      # pietto 0.2.2 announces every editor feature, so no host step may skip for a capability.
+      - name: Check that no host step was skipped for a capability
+        run: |
+          node -e '
+            const skipped = require("./artifacts/host-results.json").skips.filter(line => line.includes(": the server does not advertise "));
+            for (const line of skipped) console.error(`SKIP ${line}`);
+            process.exitCode = skipped.length ? 1 : 0;
+          '

@@ -115,7 +115,8 @@ const located = (location: unknown): location is Record<string, unknown> => isRe
 const at = (location: Record<string, unknown>) => `${shown(location.path)}:${shown(location.line)}:${shown(location.column)}`;
 // The lines of `pietto emit-sql --project ... --dialect D --format text` for a failure document,
 // after its `format status` line: CLI errors, then each blocker with its location, related
-// locations and hint, then diagnostics.
+// locations and hint, then diagnostics. A location without a path is left out, as Pietto 0.2.1
+// and later also leave it out of a diagnostic's line.
 function problems(document: Record<string, unknown>): string[] {
   const records = (key: string) => (document[key] as unknown[]).filter(isRecord);
   return [
@@ -128,7 +129,7 @@ function problems(document: Record<string, unknown>): string[] {
         `  hint: ${shown(blocker.suggestion)}`,
       ];
     }),
-    ...records('diagnostics').map(diagnostic => `${at(isRecord(diagnostic.location) ? diagnostic.location : {})} ${shown(diagnostic.code)} ${shown(diagnostic.severity)}: ${shown(diagnostic.message)}`),
+    ...records('diagnostics').map(diagnostic => `${located(diagnostic.location) ? `${at(diagnostic.location)} ` : ''}${shown(diagnostic.code)} ${shown(diagnostic.severity)}: ${shown(diagnostic.message)}`),
   ];
 }
 const report = (heading: string, document: Record<string, unknown>) => [heading, `${document.format} ${document.status}`, ...problems(document)].join('\n') + '\n';

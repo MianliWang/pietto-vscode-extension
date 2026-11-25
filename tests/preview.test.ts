@@ -89,7 +89,10 @@ test('project SQL preview lists every batch item in order, with the exact SQL or
 test('a project SQL report keeps Pietto\'s order and escapes controls so each entry stays one line', () => {
   const odd = 'models/a\nb\u202e\u0085\x7f.pietto';
   const document = failure('INPUT_REJECTED', {
-    diagnostics: [{...diagnostic, message: 'tab\there', location: {...diagnostic.location, path: odd}}, {...diagnostic, location: {path: null, line: 1, column: 1}}],
+    // A diagnostic location without a path, or no location at all, is left out of its line, as
+    // Pietto 0.2.1 and later leave it out.
+    diagnostics: [{...diagnostic, message: 'tab\there', location: {...diagnostic.location, path: odd}}, {...diagnostic, location: {path: null, line: 1, column: 1}},
+      {...diagnostic, code: 'PIE-S2104', message: 'no location', location: null}],
     blockers: [{...located, location: {...located.location, path: odd}, related: [{path: odd, line: 2, column: 3}], subject: {detail: 'line\u2028break'}, suggestion: 'see \u2066x\u2069'}],
     cli_errors: [{kind: 'project_path', message: `Path ${odd} is not allowed.`, path: odd}, {kind: 'usage', message: 'missing', path: null}],
   });
@@ -103,7 +106,8 @@ test('a project SQL report keeps Pietto\'s order and escapes controls so each en
     `  related: ${escaped}:2:3`,
     '  hint: see \\u2066x\\u2069',
     `${escaped}:26:9 PIE-S2102 error: tab\\x09here`,
-    'None:1:1 PIE-S2102 error: Unknown field: emial',
+    'PIE-S2102 error: Unknown field: emial',
+    'PIE-S2104 error: no location',
     ''].join('\n')}]});
 });
 
@@ -197,9 +201,10 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
     assert.deepEqual(items.map(entry => [entry.kind, entry.name, entry.status]), [['table', 'active_items', 'VERIFIED'], ['query', 'small_items', 'BLOCKED']]);
     assert.equal(items[0].text, 'SELECT "s0"."item_id" AS "id", "s0"."item_label" AS "label" FROM "fixture"."items" AS "s0"');
     assert.match(items[1].text, /^query small_items in models\/pg\.pietto, PostgreSQL\npietto\.sql-emission\.v1 BLOCKED\nblocker PIE-B1004 MISSING_EVIDENCE: identifier_case_declaration_missing\n {2}hint: /);
-    // Below its heading line, each report is what `--format=text` writes to stderr.
+    // Below its heading line, each report is what `--format=text` writes to stderr, read with LF
+    // line ends: Python's text mode ends them with CRLF on Windows.
     const stderr = (asked: ProjectRequest) => new Promise<string>(resolve => execFile(python(),
-      projectPreviewArguments(pythonArguments(), asked).map(arg => arg === '--format=json' ? '--format=text' : arg), {encoding: 'utf8'}, (_error, _stdout, written) => resolve(written)));
+      projectPreviewArguments(pythonArguments(), asked).map(arg => arg === '--format=json' ? '--format=text' : arg), {encoding: 'utf8'}, (_error, _stdout, written) => resolve(written.replaceAll('\r\n', '\n'))));
     const bodies = (result: ProjectPreviewResult) => (result.status === 'blocked' ? [result.report] : result.status === 'ready' ? result.items.filter(entry => entry.status !== 'VERIFIED').map(entry => entry.text) : [])
       .map(report => report.slice(report.indexOf('\n') + 1)).join('');
     assert.equal(bodies(postgres), await stderr(request));

@@ -11,7 +11,9 @@ export async function run(): Promise<void> {
   const extension = vscode.extensions.getExtension<Api>('MianliWang.pietto-vscode-extension');
   assert.ok(extension);
   const api = await extension.activate();
-  if (!servers()) console.log('SKIP the no-process check: it reads /proc, which is Linux-only');
+  // SKIP lines, which the results file lists too.
+  const skips = servers() ? [] : ['the no-process check: it reads /proc, which is Linux-only'];
+  for (const line of skips) console.log(`SKIP ${line}`);
   const file = vscode.Uri.file(path.join(workspace, 'restricted.pietto'));
   const document = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(document);
@@ -56,6 +58,6 @@ export async function run(): Promise<void> {
   mkdirSync(path.join(root, 'artifacts'), {recursive: true});
   writeFileSync(path.join(root, 'artifacts', 'restricted-host-results.json'), JSON.stringify({
     vscode: vscode.version, extensionPath: extension.extensionPath, trusted: vscode.workspace.isTrusted, client: api.client ?? null,
-    serverProcesses: servers() ?? null, diagnostics: pietto(file).length, targetDiagnostics: targets.length, snippets, folds: folds.map(fold => [fold.start, fold.end]), completed: true,
+    serverProcesses: servers() ?? null, diagnostics: pietto(file).length, targetDiagnostics: targets.length, snippets, folds: folds.map(fold => [fold.start, fold.end]), skips, completed: true,
   }, null, 2));
 }

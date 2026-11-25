@@ -26,13 +26,22 @@ export async function run(): Promise<void> {
   if (installedPath) assert.equal(path.resolve(extension.extensionPath), path.resolve(installedPath), 'The installed VSIX, not the source tree, is under test.');
   const api = await extension.activate();
   const folder = vscode.workspace.workspaceFolders![0];
+  // The extension resolves project roots against the folder's fsPath, whose Windows drive
+  // letter VS Code writes in lower case, so a root it reports is built from that path.
+  const folderPath = folder.uri.fsPath;
   const settings = () => vscode.workspace.getConfiguration('pietto', folder.uri);
   const results: {name: string; ms: number; detail?: unknown}[] = [];
+  const skips: string[] = [];
   const write = (completed: boolean) => {
     mkdirSync(path.join(root, 'artifacts'), {recursive: true});
     writeFileSync(path.join(root, 'artifacts', installedPath ? 'vsix-host-results.json' : 'host-results.json'), JSON.stringify({
-      vscode: vscode.version, extensionPath: extension.extensionPath, server: api.client?.initializeResult?.serverInfo, results, completed,
+      vscode: vscode.version, extensionPath: extension.extensionPath, server: api.client?.initializeResult?.serverInfo, results, skips, completed,
     }, null, 2));
+  };
+  // A SKIP line, which the results file lists too.
+  const skip = (line: string) => {
+    skips.push(line);
+    console.log(`SKIP ${line}`);
   };
   const step = async (name: string, action: () => Promise<unknown>) => {
     const started = performance.now();
@@ -51,10 +60,10 @@ export async function run(): Promise<void> {
   const stepIf = (capabilities: string[], name: string, action: () => Promise<unknown>) => {
     const missing = capabilities.filter(capability => !api.client?.initializeResult?.capabilities?.[capability]);
     if (!missing.length) return step(name, action);
-    console.log(`SKIP ${name}: the server does not advertise ${missing.join(', ')}`);
+    skip(`${name}: the server does not advertise ${missing.join(', ')}`);
     return Promise.resolve();
   };
-  if (!servers()) console.log('SKIP the process checks (one server, -I, a new pid after restart, none while off): they read /proc, which is Linux-only');
+  if (!servers()) skip('the process checks (one server, -I, a new pid after restart, none while off): they read /proc, which is Linux-only');
   const interpreter = () => vscode.workspace.getConfiguration('pietto');
   // Exactly one pietto lsp child of this extension host, started with -I.
   const oneServer = () => waitFor('exactly one pietto lsp process', () => {
@@ -296,7 +305,7 @@ export async function run(): Promise<void> {
 
   await step('two project roots selecting one file: the editor-only message, without a PIE code, at the file start', async () => {
     await settings().update('projectRoots', ['project', 'project/models'], vscode.ConfigurationTarget.WorkspaceFolder);
-    const message = `This file belongs to two project roots: ${project} and ${path.join(project, 'models')}. Keep one of them in projectRoots.`;
+    const message = `This file belongs to two project roots: ${path.join(folderPath, 'project')} and ${path.join(folderPath, 'project', 'models')}. Keep one of them in projectRoots.`;
     for (const uri of [report, users]) {
       const [item] = await waitFor(`the two-roots message in ${path.basename(uri.fsPath)}`, () => {
         const found = pietto(uri);
@@ -468,7 +477,7 @@ export async function run(): Promise<void> {
   });
 
   // The Pietto Models view of the emit root, through the provider that the view shows.
-  const emitRoot = {root: path.join(workspace, 'emit')};
+  const emitRoot = {root: path.join(folderPath, 'emit')};
   const modelNodes = async () => (await api.models.getChildren(emitRoot) ?? []) as Node[];
   const listed = (what: string, check: (nodes: Node[]) => boolean) => waitFor(what, async () => {
     const nodes = await modelNodes();
@@ -516,7 +525,7 @@ export async function run(): Promise<void> {
     return {saveToColumnMs: ms};
   });
 
-  if (process.platform === 'win32' || !servers()) console.log('SKIP one explain per root and a hidden view: they hold a POSIX stand-in interpreter and read /proc');
+  if (process.platform === 'win32' || !servers()) skip('one explain per root and a hidden view: they hold a POSIX stand-in interpreter and read /proc');
   else {
     await step('a root runs one explain at a time: a refresh stops the running one, and the next starts after it exits', async () => {
       // A stand-in interpreter that holds each explain run until held-explain.go exists and,
@@ -630,7 +639,7 @@ export async function run(): Promise<void> {
   // gated-python.started and holds it until gated-python.go exists.
   const gate = process.platform === 'win32' ? undefined : path.join(root, '.local', 'gated-python');
   const [started, go] = [`${gate}.started`, `${gate}.go`];
-  if (!gate) console.log('SKIP whether Pietto runs for a refused project preview, and a project change while it runs: the stand-in interpreter is a POSIX shell script');
+  if (!gate) skip('whether Pietto runs for a refused project preview, and a project change while it runs: the stand-in interpreter is a POSIX shell script');
   else {
     writeFileSync(gate, `#!/bin/sh\nfor arg; do if [ "$arg" = emit-sql ]; then : > ${quote(started)}; while [ ! -e ${quote(go)} ]; do sleep 0.05; done; fi; done\n`
       + `exec ${quote(interpreter().get<string>('pythonPath', 'python'))} "$@"\n`, {mode: 0o755});
@@ -731,7 +740,7 @@ export async function run(): Promise<void> {
     return {notice};
   });
 
-  if (process.platform === 'win32') console.log('SKIP a server that never answers: the stand-in is a POSIX shell script');
+  if (process.platform === 'win32') skip('a server that never answers: the stand-in is a POSIX shell script');
   else await step('a server that passes the probe but never answers: one message after 30 s, and a settings change still replaces it', async () => {
     // Exits 0 for the --help probe, then reads the requests without ever answering.
     const silent = path.join(root, '.local', 'silent-python');
@@ -749,7 +758,7 @@ export async function run(): Promise<void> {
   });
 
   const oldPython = process.env.PIETTO_TEST_OLD_PYTHON;
-  if (!oldPython) console.log('SKIP a pietto without the lsp subcommand: set PIETTO_TEST_OLD_PYTHON');
+  if (!oldPython) skip('a pietto without the lsp subcommand: set PIETTO_TEST_OLD_PYTHON');
   else await step('a pietto without the lsp subcommand: one actionable message naming it, then recovery', async () => {
     const before = api.notices.length;
     await vscode.workspace.getConfiguration('pietto').update('pythonPath', oldPython, vscode.ConfigurationTarget.Workspace);

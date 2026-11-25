@@ -147,15 +147,17 @@ pietto release.
 - **Hover and go to definition** cover a shape field's type, a `type`
   alias's base type and a `from` reference, following imports and re-exports
   in a `schema_version = 2` project root. What else they cover depends on
-  the mode. In single file mode: the field reads of a relation with a JOIN,
-  and relationship calls. In a module of a project root: the field and `let`
+  the mode. In single file mode: the parameter and result types of a
+  `constraint` and a `derive`, the field reads of a relation with a JOIN, and
+  relationship calls. In a module of a project root: the field and `let`
   reads of the `let` values, `select` items and `where` of a relation
   without a JOIN, and a `from` that reads a relation `let`. A builtin type,
   and a field of a relation `let`, has a hover but no definition. Other uses
   have neither, such as the reads of a relation without a JOIN and `let`
   uses in single file mode, a JOIN relation's reads, relationship calls and
   a `from` that reads a table function in a project, and in both a
-  `source`'s or a parameter's type, `def` calls and parameters.
+  `source`'s type, the parameter and result types of a `def`, the parameter
+  types of a relationship or a query header, and `def` calls and parameters.
 - **Outline** (document symbols) lists the named top-level declarations of
   the file in source order.
 - **Go to Symbol in Workspace** searches those declarations in every module
@@ -468,7 +470,10 @@ The host tests download VS Code stable once into `.vscode-test/` (or use
 `VSCODE_EXECUTABLE`), with their own user data and extensions folders, and run
 the extension against the real `pietto lsp`; on Linux they need a display
 (`DISPLAY`, WSLg or `xvfb-run`). Their process checks read `/proc`, so on
-other systems they print a `SKIP` line instead. `npm run package` writes
+other systems they print a `SKIP` line instead. Each run writes its steps and
+its `SKIP` lines to `artifacts/host-results.json`
+(`artifacts/restricted-host-results.json` for `test:restricted`,
+`artifacts/vsix-host-results.json` for `test:vsix`). `npm run package` writes
 `artifacts/pietto-vscode-extension-0.4.0.vsix`, and `npm run test:vsix` installs it into an
 isolated profile and runs the host tests against it. The host steps of the
 pietto 0.1.11 editor features run only when the server announces them: with
@@ -477,12 +482,16 @@ development host. See [verification](docs/verification.md) and
 [architecture](docs/architecture.md).
 
 CI (`.github/workflows/ci.yml`) runs on every push and pull request to
-`main`: on Ubuntu 26.04 with Node 22 it runs `npm ci --ignore-scripts`, the
+`main`. On Ubuntu 26.04 with Node 22 it runs `npm ci --ignore-scripts`, the
 build, the lint and the Node tests of `npm test`, with `PIETTO_TEST_PYTHON`
-set to a Python 3.13 virtual environment with pietto from PyPI, once with
-pietto 0.1.10, the minimum, and once with pietto 0.1.11.
-The host suites (`test:host`, `test:restricted`, `test:vsix`) need a display,
-so CI does not run them; run them locally.
+set to a Python 3.13 virtual environment with pietto from PyPI, once with each
+of pietto 0.1.10, the minimum, 0.1.11, 0.1.12, 0.2.0, 0.2.1 and 0.2.2. On
+Linux the host suites need a display, so CI runs them on Windows only: on
+`windows-latest` with Node 22 it installs the pietto 0.2.2 wheel from PyPI
+with a native Python 3.13 into `.local/pietto-venv` and runs the build, the
+Node tests, `test:host` and `test:restricted`. pietto 0.2.2 announces every
+editor feature, so that job fails when the `test:host` results file lists a
+step skipped for a capability. `test:vsix` runs locally only.
 
 ## Limits
 
