@@ -9,8 +9,8 @@ Each TREE is an extracted Pietto source tree, such as
 git tree id itself and writes, for the union of the trees:
 
 - tests/fixtures/language.json: the keywords of grammar/Pietto.g4 (all of
-  them, those a name may also spell, and the retired header words; checked
-  against the tree's generated lexer both ways) and the built-in types, scalar
+  them and those a name may also spell; checked against the tree's generated
+  lexer both ways) and the built-in types, scalar
   functions, aggregates (the sets `semantic_aggregate_call_name` tests) and
   window functions of src/pietto/semantic/{catalog,aggregates,window_semantics}.py;
 - tests/fixtures/corpus.json: every ```pietto block of README.md,
@@ -37,7 +37,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ("README.md", "docs/language.md", "docs/style.md", "docs/worked-example.md")
-HEADER_RULES = ("versionDecl", "modeDecl", "dialectDecl", "encodingDecl")
 NAME_RULES = ("identifier", "softKeyword", "typeArgumentName")
 
 
@@ -83,7 +82,6 @@ def grammar_words(text: str) -> dict[str, object]:
     return {
         "keywords": spell(set(keywords)),
         "names": spell(tokens(*NAME_RULES)),
-        "header": spell(tokens(*HEADER_RULES)),
         "_rules": sorted(keywords),
     }
 
@@ -312,7 +310,6 @@ def self_check():
         ("LF", "shape S:\n    id: Int\nshape T:\n    id: Int\n", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
         ("CRLF", "shape S:\r\n    id: Int\r\nshape T:\r\n    id: Int\r\n", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
         ("lone CR", "shape S:\r    id: Int\rshape T:\r    id: Int\r", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
-        ("retired header", "pietto 0.9\nshape Legacy:\n    id: Int\n", [[0, 0, "pietto", "keyword"], [1, 0, "shape", "keyword"]]),
     ):
         result, tree = parsed_tree(text)
         if keyword_roles(tree) != expected:

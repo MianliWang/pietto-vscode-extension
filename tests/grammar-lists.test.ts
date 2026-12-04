@@ -52,16 +52,14 @@ test('builtin types and functions equal the Pietto catalog snapshot', () => {
   assert.deepEqual(words(scope => scope === 'support.function.builtin.relation.pietto'), ['unnest']);
 });
 
-test('keyword scopes cover exactly the Pietto.g4 keywords, retired header words excluded', () => {
+test('keyword scopes cover exactly the Pietto.g4 keywords', () => {
   const keywords = words(scope => KEYWORD_SCOPE.test(scope));
   const extra = keywords.filter(word => !language.keywords.includes(word));
   assert.deepEqual(extra, [], 'keyword-scoped words that Pietto.g4 does not define');
-  const header = keywords.filter(word => language.header.includes(word));
-  assert.deepEqual(header, [], 'retired header words must get no keyword scope');
   // A keyword that is only ever a built-in call (`any`) may be highlighted as one.
   const builtins = words(scope => scope.startsWith('support.function.builtin.'));
   const covered = sorted([...keywords, ...builtins.filter(word => language.keywords.includes(word))]);
-  assert.deepEqual(covered, sorted(language.keywords.filter(word => !language.header.includes(word))));
+  assert.deepEqual(covered, sorted(language.keywords));
 });
 
 test('the snapshot records the grammar facts the TextMate grammar relies on', () => {
