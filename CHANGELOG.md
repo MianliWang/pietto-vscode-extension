@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Highlight change blocks and recursive relations. Type `change` for a
+  create and insert example or `recursive` for distinct or bounded walks.
+  These snippets need Pietto 0.2.7.
+- Refresh the grammar fixtures from the compiler vocabulary and parser
+  oracle. Exercise the released wheels through 0.2.7 in CI.
+
 - **Pietto: Preview Project SQL (Module)** leaves the location out of the
   report line of a diagnostic without a source path, as pietto 0.2.1 and later
   leave it out of their own `--format text` output:

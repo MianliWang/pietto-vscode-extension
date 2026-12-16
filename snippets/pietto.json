@@ -38,6 +38,44 @@
     ],
     "description": "Declare a query: from, where, select."
   },
+  "Change block": {
+    "prefix": "change",
+    "body": [
+      "change ${1:prepare_tickets}:",
+      "    create table ${2:tickets}:",
+      "        ${3:id}: Int",
+      "    insert into ${2}:",
+      "        ${3} = ${4:1}$0"
+    ],
+    "description": "Declare a table and an insert for review with emit-change. Pietto does not execute them."
+  },
+  "Recursive query": {
+    "prefix": "recursive",
+    "body": [
+      "query ${1:reachable}:",
+      "    let ${2:walk}:",
+      "        recursive union distinct:",
+      "            anchor ${3:1}",
+      "            step ${3}, ${4:2}",
+      "    from ${2}",
+      "    select vertex$0"
+    ],
+    "description": "Return each reachable vertex once, including the anchor."
+  },
+  "Bounded recursive query": {
+    "prefix": "recursive",
+    "body": [
+      "query ${1:paths}:",
+      "    let ${2:walk}:",
+      "        recursive union all limit ${3:2}:",
+      "            anchor ${4:1}",
+      "            step ${4}, ${5:2}",
+      "            step ${5}, ${6:3}",
+      "    from ${2}",
+      "    select vertex, depth$0"
+    ],
+    "description": "Keep each path through an explicit maximum depth, starting at depth zero."
+  },
   "Grouped query": {
     "prefix": "query",
     "body": [

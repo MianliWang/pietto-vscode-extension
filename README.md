@@ -15,11 +15,15 @@ The extension needs `pietto lsp`, which first ships in **pietto 0.1.10**.
 That is the minimum, and it gives diagnostics. The
 [editor features](#editor-features-pietto-0111) (hover, go to definition,
 symbols, import links, formatting and completion) need **pietto 0.1.11**.
-Install pietto from PyPI, in its own virtual environment of Python 3.12 or
-later; the commands below install the newest release:
+Use **pietto 0.2.7** or later for the `change` and `recursive` snippets.
+Older compilers report errors for these forms. Review `change` SQL with
+`pietto emit-change`. The extension never applies it.
+
+Install the current release in a virtual environment with standard CPython
+3.13 or 3.14.
 
 ```bash
-python3 -m venv ~/.venvs/pietto
+python3.13 -m venv ~/.venvs/pietto
 ~/.venvs/pietto/bin/python -m pip install "pietto>=0.1.10"
 ~/.venvs/pietto/bin/pietto lsp --help    # prints "usage: pietto lsp"
 ```
@@ -27,7 +31,7 @@ python3 -m venv ~/.venvs/pietto
 On Windows:
 
 ```powershell
-py -3.12 -m venv $HOME\.venvs\pietto
+py -3.13 -m venv $HOME\.venvs\pietto
 ~\.venvs\pietto\Scripts\python.exe -m pip install "pietto>=0.1.10"
 ~\.venvs\pietto\Scripts\pietto.exe lsp --help    # prints "usage: pietto lsp"
 ```
@@ -441,27 +445,26 @@ npm run test:vsix
 `npm run verify` runs the lint, `npm test` and both host suites in one go.
 `npm test` runs the TextMate grammar, language configuration, snippet and
 launch tests. The grammar tests compare the grammar's word lists with
-`tests/fixtures/language.json` (the keywords of Pietto's `grammar/Pietto.g4`
-and the built-in types, functions, aggregates and window functions of its
-semantic catalogs) and tokenize `tests/fixtures/corpus.json` (every `pietto`
+`tests/fixtures/language.json` (grammar keywords, contextual words
+and the built-in names from Pietto's `grammar/vocabulary.json`) and tokenize `tests/fixtures/corpus.json` (every `pietto`
 code block of Pietto's README and language, style and worked-example docs,
 and every Pietto example, with the keyword roles, strings, numbers and
-comments that Pietto's own parser found). Every snippet, expanded in the
-smallest file or project that uses it, must pass `pietto check`
-with no diagnostic and `pietto fmt --check`; that test runs the
-`PIETTO_TEST_PYTHON` interpreter without `-I`, so
-`PYTHONPATH=<pietto tree>/src` can choose a source tree. Like the host tests,
-`npm test` fails when `PIETTO_TEST_PYTHON` is unset and
-`.local/pietto-venv` does not exist.
+comments that Pietto's own parser found). Each snippet expands into a small file or
+project. With a matching wheel we check it for diagnostics and run
+`pietto fmt --check`. On older releases we also check that syntax added
+in 0.2.7 is refused. The tests use an isolated interpreter (`-I`).
+Set `PIETTO_TEST_PYTHON` or install Pietto in `.local/pietto-venv`.
 
-When Pietto's grammar, catalogs or docs change, regenerate both fixtures from
-one or more extracted Pietto trees with a Python that has
-`antlr4-python3-runtime` (any pietto environment), then adjust the grammar
-until `npm test` passes:
+Regenerate fixtures only from a trusted Pietto archive. The script runs
+the Rust parser test and the Python ANTLR oracle from the tree. Use a
+matching installed wheel and install `antlr4-python3-runtime` in that
+developer environment. Rust and Cargo are required for this step only.
 
 ```bash
-mkdir -p /tmp/pietto-main && git -C ../pietto archive main | tar -x -C /tmp/pietto-main
-$PIETTO_TEST_PYTHON -I -B tests/sync_language.py /tmp/pietto-main
+tree=$(mktemp -d)
+git -C ../pietto archive v0.2.7 | tar -x -C "$tree"
+"$PIETTO_TEST_PYTHON" -I -B tests/sync_language.py "$tree"
+npm test
 ```
 
 The fixtures record the git tree id of each tree they were read from.
@@ -485,11 +488,11 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request to
 `main`. On Ubuntu 26.04 with Node 22 it runs `npm ci --ignore-scripts`, the
 build, the lint and the Node tests of `npm test`, with `PIETTO_TEST_PYTHON`
 set to a Python 3.13 virtual environment with pietto from PyPI, once with each
-of pietto 0.1.10, the minimum, 0.1.11, 0.1.12, 0.2.0, 0.2.1 and 0.2.2. On
+of pietto 0.1.10, the minimum, 0.1.11, 0.1.12 and 0.2.0 through 0.2.7. On
 Linux the host suites need a display, so CI runs them on Windows only: on
-`windows-latest` with Node 22 it installs the pietto 0.2.2 wheel from PyPI
+`windows-latest` with Node 22 it installs the pietto 0.2.7 wheel from PyPI
 with a native Python 3.13 into `.local/pietto-venv` and runs the build, the
-Node tests, `test:host` and `test:restricted`. pietto 0.2.2 announces every
+Node tests, `test:host` and `test:restricted`. pietto 0.2.7 announces every
 editor feature, so that job fails when the `test:host` results file lists a
 step skipped for a capability. `test:vsix` runs locally only.
 

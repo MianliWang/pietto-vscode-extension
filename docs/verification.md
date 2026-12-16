@@ -1,5 +1,20 @@
 # Verification
 
+## Pietto 0.2.7 language sync
+
+The language fixtures use the [Pietto 0.2.7 source](https://github.com/MianliWang/pietto/commit/0b11f5c31661cf941358ae4f88b17d8423a47664)
+and the Linux CPython 3.13 wheel built from that commit. In a trusted
+archive, the native parser and ANTLR oracle agreed on 90 distinct example
+and documentation blocks. With Node.js 22.24.0 on Linux, the TypeScript
+build and ESLint passed. All 57 Node tests passed separately with each
+wheel from 0.1.10 through 0.1.12 and 0.2.0 through 0.2.7. The snippet
+checks include a change, a distinct recursive query and a bounded walk.
+The [CI workflow](../.github/workflows/ci.yml) covers older released wheels
+and runs both VS Code host suites on Windows. This sync leaves the extension
+version and Marketplace publication unchanged.
+
+## Earlier 0.4.0 checks
+
 Local runs of version 0.4.0 on 2026-11-13 (UTC). They are not CI and not a
 Marketplace publication. Reproduce with the commands in
 [Develop and verify](../README.md#develop-and-verify).

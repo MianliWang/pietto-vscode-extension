@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { KEYWORD_SCOPE, grammarPath, root } from './grammarHost';
 
 // tests/fixtures/language.json is written by tests/sync_language.py from
-// grammar/Pietto.g4 and the semantic catalogs of the Pietto trees it names.
+// grammar/Pietto.g4 and grammar/vocabulary.json in each source tree.
 const language = JSON.parse(readFileSync(path.join(root, 'tests/fixtures/language.json'), 'utf8')) as Record<string, string[]>;
 
 type Rule = Record<string, unknown>;
@@ -63,7 +63,7 @@ test('keyword scopes cover exactly the Pietto.g4 keywords', () => {
 });
 
 test('the snapshot records the grammar facts the TextMate grammar relies on', () => {
-  for (const word of ['asof', 'def', 'relationship', 'import', 'export', 'qualify', 'having', 'distinct', 'None', 'True', 'False']) {
+  for (const word of ['change', 'recursive', 'anchor', 'step', 'asof', 'def', 'relationship', 'import', 'export', 'qualify', 'having', 'distinct', 'None', 'True', 'False']) {
     assert.ok(language.keywords.includes(word), word);
   }
   // Operator, literal and modifier words and `window` are reserved; the rest may be names.

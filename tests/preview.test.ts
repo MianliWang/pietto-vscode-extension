@@ -217,8 +217,13 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
     assert.deepEqual(await previewProjectSql(python(), pythonArguments(), missing, token),
       {status: 'refused', message: 'error emission_contract_read: Emission contract file could not be opened inside the project root. (path: contracts/none.json)'});
     assert.equal(await stderr(missing), 'pietto.sql-emission.v1 INPUT_REJECTED\nerror emission_contract_read: Emission contract file could not be opened inside the project root. (path: contracts/none.json)\n');
-    assert.deepEqual(await previewProjectSql(python(), pythonArguments(), {...request, module: 'models/none.pietto'}, token),
-      {status: 'refused', message: 'error emission_selector: No public project owner matches the supplied selectors.'});
+    // 0.2.6 dropped "public". Keep the installed CLI's message verbatim.
+    const absent = {...request, module: 'models/none.pietto'};
+    const rejected = await previewProjectSql(python(), pythonArguments(), absent, token);
+    assert.equal(rejected.status, 'refused');
+    const message = rejected.status === 'refused' ? rejected.message : '';
+    assert.match(message, /^error emission_selector: No (?:public )?project owner matches the supplied selectors\.$/);
+    assert.equal(await stderr(absent), `pietto.sql-emission.v1 INPUT_REJECTED\n${message}\n`);
     // A file name with a C1 control and a bidi override stays escaped on its one report line.
     write('models/bro\u0085ken\u202e.pietto', 'shape Other:\n    id: Int\n\nsource others: Other = postgres.table("fixture.others")\n\nquery broken:\n    from others\n    select:\n        emial\n');
     const broken = await previewProjectSql(python(), pythonArguments(), request, token);

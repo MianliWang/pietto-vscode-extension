@@ -26,8 +26,8 @@ only together with their bound; retired header lines (`pietto 0.9`, `mode`,
 `dialect`, `encoding`) get no keyword scope. The grammar is the source of
 truth; `tests/sync_language.py` only writes test fixtures from extracted
 Pietto trees: `tests/fixtures/language.json` (the `Pietto.g4` keywords, the
-names they may spell, and the built-in types, functions, aggregates and window
-functions of Pietto's semantic catalogs) and `tests/fixtures/corpus.json` (the
+names they may spell, contextual words from the native parser and built-in
+names from `grammar/vocabulary.json`) and `tests/fixtures/corpus.json` (the
 `pietto` code blocks of Pietto's docs and its examples, with the keyword roles
 and literal spans from Pietto's own lexer and parser). The tests hold the
 grammar's word lists equal to that snapshot and every corpus keyword, name,

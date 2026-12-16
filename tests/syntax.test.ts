@@ -80,6 +80,43 @@ test('contextual keywords remain names in declarations, fields, paths and aliase
   assert.ok(!isKeyword(await scopesIn(query, 16, 'group')));
 });
 
+test('change and recursive words only acquire keyword scopes in their blocks', async () => {
+  const source = [
+    'change prepare:',
+    '    create table app.tickets:',
+    '        set: Int',
+    '    alter table app.tickets rename column set to state',
+    '    update app.tickets:',
+    '        set state = 2',
+    '        where state == 1',
+    '    drop table app.tickets',
+    'query change:',
+    '    let walk:',
+    '        recursive union all limit 3:',
+    '            anchor 1',
+    '            # One edge',
+    '            step 1, 2',
+    '    from walk',
+    '    select:',
+    '        anchor = vertex',
+    '        step = depth',
+    'query recursive:',
+    '    from update',
+    '    select set, change, add, column, step, anchor',
+  ].join('\n');
+  for (const [line, word] of [[0, 'change'], [1, 'create'], [1, 'table'], [3, 'rename'], [3, 'to'],
+    [5, 'set'], [7, 'drop'], [10, 'recursive'], [10, 'all'], [11, 'anchor'], [13, 'step']] as const) {
+    assert.ok(isKeyword(await scopesIn(source, line, word)), word);
+  }
+  for (const [line, word] of [[2, 'set'], [3, 'set'], [8, 'change'], [16, 'anchor'], [17, 'step'],
+    [18, 'recursive'], [19, 'update'], [20, 'set'], [20, 'column'], [20, 'anchor']] as const) {
+    assert.ok(!isKeyword(await scopesIn(source, line, word)), word);
+  }
+  assert.ok((await scopesIn(source, 10, '3')).includes('constant.numeric.pietto'));
+  const ddl = 'change prepare:\n    create table tickets: Ticket';
+  assert.ok((await scopesIn(ddl, 1, 'Ticket')).includes('entity.name.type.pietto'));
+});
+
 test('clause, join, window and frame words are keywords where the grammar reads them', async () => {
   const query = [
     'query ranked:',

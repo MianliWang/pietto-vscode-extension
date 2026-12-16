@@ -11,6 +11,7 @@
     {"include": "#function-declaration"},
     {"include": "#shape-declaration"},
     {"include": "#source-declaration"},
+    {"include": "#change-declaration"},
     {"include": "#relation-declaration"},
     {"include": "#relationship-declaration"},
     {"include": "#constant-declaration"},
@@ -299,6 +300,52 @@
         {"include": "#expression"}
       ]
     },
+    "change-declaration": {
+      "begin": "^(change)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)[ \\t]*(:)",
+      "beginCaptures": {
+        "1": {"name": "storage.type.pietto"},
+        "2": {"name": "entity.name.type.pietto"},
+        "3": {"name": "punctuation.separator.colon.pietto"}
+      },
+      "while": "^(?=[ \\t]|\\n|#)",
+      "patterns": [
+        {"include": "#comment"},
+        {
+          "match": "^[ \\t]+(create|alter|drop)[ \\t]+(table)[ \\t]+(\\w+(?:[ \\t]*\\.[ \\t]*\\w+)?)(?:[ \\t]+(add|rename)[ \\t]+(column)[ \\t]+(\\w+)(?:[ \\t]+(to)[ \\t]+(\\w+))?)?",
+          "captures": {
+            "1": {"name": "keyword.other.change.pietto"},
+            "2": {"name": "keyword.other.change.pietto"},
+            "3": {"name": "variable.other.pietto"},
+            "4": {"name": "keyword.other.change.pietto"},
+            "5": {"name": "keyword.other.change.pietto"},
+            "6": {"name": "variable.other.member.pietto"},
+            "7": {"name": "keyword.other.change.pietto"},
+            "8": {"name": "variable.other.member.pietto"}
+          }
+        },
+        {
+          "match": "^[ \\t]+(?:(insert)[ \\t]+(into)|(delete)[ \\t]+(from)|(update))[ \\t]+(\\w+(?:[ \\t]*\\.[ \\t]*\\w+)?)",
+          "captures": {
+            "1": {"name": "keyword.other.change.pietto"},
+            "2": {"name": "keyword.other.change.pietto"},
+            "3": {"name": "keyword.other.change.pietto"},
+            "4": {"name": "keyword.other.change.pietto"},
+            "5": {"name": "keyword.other.change.pietto"},
+            "6": {"name": "variable.other.pietto"}
+          }
+        },
+        {
+          "match": "^[ \\t]+(set|where)[ \\t]+(\\w+)",
+          "captures": {"1": {"name": "keyword.other.change.pietto"}, "2": {"name": "variable.other.member.pietto"}}
+        },
+        {
+          "match": "(:)[ \\t]*([A-Za-z_][A-Za-z_0-9]*)",
+          "captures": {"1": {"name": "punctuation.separator.colon.pietto"}, "2": {"patterns": [{"include": "#type-name"}]}}
+        },
+        {"include": "#shape-item"},
+        {"include": "#expression"}
+      ]
+    },
     "relation-declaration": {
       "begin": "^(table|query)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)",
       "beginCaptures": {"1": {"name": "storage.type.pietto"}, "2": {"name": "entity.name.type.pietto"}},
@@ -312,6 +359,22 @@
     },
     "clause": {
       "patterns": [
+        {
+          "begin": "^([ \\t]+)(recursive)[ \\t]+(union)[ \\t]+(distinct|all)(?:[ \\t]+(limit)[ \\t]+([0-9_]+))?[ \\t]*(:)",
+          "beginCaptures": {
+            "2": {"name": "keyword.other.clause.pietto"},
+            "3": {"name": "keyword.other.clause.pietto"},
+            "4": {"name": "keyword.other.clause.pietto"},
+            "5": {"name": "keyword.other.clause.pietto"},
+            "6": {"name": "constant.numeric.pietto"},
+            "7": {"name": "punctuation.separator.colon.pietto"}
+          },
+          "while": "^(?=\\1[ \\t]|[ \\t]*(?:#|$))",
+          "patterns": [
+            {"match": "^[ \\t]+(anchor|step)\\b", "captures": {"1": {"name": "keyword.other.clause.pietto"}}},
+            {"include": "#expression"}
+          ]
+        },
         {
           "match": "^[ \\t]+(from)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)(?=[ \\t]*(?:#|$))",
           "captures": {"1": {"name": "keyword.other.clause.pietto"}, "2": {"name": "variable.other.pietto"}}

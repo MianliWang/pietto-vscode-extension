@@ -7,8 +7,7 @@ import { test } from 'node:test';
 import { python } from './editor';
 import { root } from './grammarHost';
 
-// The check runs the PIETTO_TEST_PYTHON interpreter without -I, so PYTHONPATH
-// set to a Pietto tree's src chooses the tree.
+// Use the installed Pietto wheel, just like the isolated editor process.
 const snippets = JSON.parse(readFileSync(path.join(root, 'snippets/pietto.json'), 'utf8')) as Record<string, { prefix: string | string[]; body: string[] }>;
 const language = JSON.parse(readFileSync(path.join(root, 'tests/fixtures/language.json'), 'utf8')) as Record<string, string[]>;
 // Words that are typed as a call: a snippet with such a prefix inserts the call.
@@ -60,6 +59,9 @@ const singleFile: Record<string, (snippet: string) => string> = {
   Constant: snippet => file(snippet),
   Source: snippet => file('shape Order:\n    id: Int', snippet),
   Query: snippet => file(ORDER, ORDERS, snippet),
+  'Change block': snippet => file(snippet),
+  'Recursive query': snippet => file(snippet),
+  'Bounded recursive query': snippet => file(snippet),
   'Grouped query': snippet => file(ORDER, ORDERS, snippet),
   'Join query': snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS, snippet),
   Join: snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS,
@@ -91,7 +93,7 @@ const projectModule: Record<string, (snippet: string) => string> = {
 const projectSnippets = ['Export', 'Import'];
 
 function pietto(...args: string[]) {
-  const run = spawnSync(python(), ['-B', '-c', 'import sys; from pietto.cli import main; sys.exit(main(sys.argv[1:]))', ...args], { encoding: 'utf8' });
+  const run = spawnSync(python(), ['-I', '-B', '-c', 'import sys; from pietto.cli import main; sys.exit(main(sys.argv[1:]))', ...args], { encoding: 'utf8' });
   return { status: run.status, output: `${run.stdout}${run.stderr}${run.error ?? ''}` };
 }
 
@@ -131,9 +133,18 @@ test('every snippet has a checking case and expands without placeholders or brac
 test('expanded snippets pass the real Pietto check and are already formatted', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'pietto-snippets-'));
   try {
+    const version = pietto('--version');
+    assert.equal(version.status, 0, version.output);
+    const legacy = /\b0\.(?:1\.\d+|2\.[0-6])\b/.test(version.output);
     for (const [name, wrap] of Object.entries(singleFile)) {
       const target = path.join(directory, `${name.replace(/\W+/g, '_')}.pietto`);
       writeFileSync(target, wrap(expand(snippets[name].body)));
+      if (legacy && ['Change block', 'Recursive query', 'Bounded recursive query'].includes(name)) {
+        const check = pietto('check', '--check-mode', 'strict', target);
+        assert.equal(check.status, 1, check.output);
+        assert.match(check.output, /PIE-/);
+        continue;
+      }
       assertClean([target], ['--check-mode', 'strict', target]);
     }
     for (const [name, wrap] of Object.entries(projectModule)) {

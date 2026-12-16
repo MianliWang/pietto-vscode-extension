@@ -11,6 +11,7 @@ import { KEYWORD_SCOPE, Token, loadGrammar, root, scopesAt, tokenize } from './g
 interface Block {
   origins: { tree: string; path: string; line: number; fence?: string }[];
   text: string;
+  diagnostics: string[];
   keywords: [number, number, string, 'keyword' | 'name'][] | null;
   strings: [number, number, number][];
   numbers: [number, number, number][];
@@ -28,7 +29,10 @@ const has = (scopes: string[], prefix: string) => scopes.some(scope => scope.sta
 
 test('every Pietto tree the corpus names contributes a block, and every block parsed', () => {
   assert.ok(corpus.blocks.length > 50);
-  for (const block of corpus.blocks) assert.notEqual(block.keywords, null, where(block, 0));
+  for (const block of corpus.blocks) {
+    assert.notEqual(block.keywords, null, where(block, 0));
+    assert.deepEqual(block.diagnostics, [], where(block, 0));
+  }
   for (const tree of corpus.trees) assert.ok(corpus.blocks.some(block => block.origins.some(origin => origin.tree === tree)), tree);
 });
 

@@ -1,18 +1,18 @@
 """Snapshot the Pietto language for the TextMate grammar tests.
 
-Usage, with an interpreter that has the Pietto dependencies (antlr4):
+Usage, with a matching Pietto wheel, antlr4-python3-runtime and Rust:
 
     python -I -B tests/sync_language.py TREE [TREE ...]
 
-Each TREE is an extracted Pietto source tree, such as
+Only use trusted source archives. The script runs each tree's Rust parser
+test and Python ANTLR oracle. Each TREE is an extracted Pietto source tree, such as
 `git -C pietto archive REV | tar -x -C TREE`. The script computes each tree's
 git tree id itself and writes, for the union of the trees:
 
 - tests/fixtures/language.json: the keywords of grammar/Pietto.g4 (all of
-  them and those a name may also spell; checked against the tree's generated
-  lexer both ways) and the built-in types, scalar
-  functions, aggregates (the sets `semantic_aggregate_call_name` tests) and
-  window functions of src/pietto/semantic/{catalog,aggregates,window_semantics}.py;
+  them and those a name may also spell, checked against the tree's generated
+  lexer), the additional contextual words assigned by the native parser,
+  and the built-in names of grammar/vocabulary.json.
 - tests/fixtures/corpus.json: every ```pietto block of README.md,
   docs/language.md, docs/style.md and docs/worked-example.md and every
   examples/**/*.pietto file, once per distinct text, with each origin (tree
@@ -20,19 +20,19 @@ git tree id itself and writes, for the union of the trees:
   role (keyword or name) of each keyword token, and the string, number and
   comment spans.
 
-An origin's line is the one-based file line of the block's first line; the
-lines and columns of the spans are zero-based within the block.
+An origin's line is the one-based file line of the block's first line.
+The spans use zero-based lines and UTF-16 columns, as TextMate does.
 """
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,7 +63,7 @@ def git_tree_id(path: Path) -> str:
     return tree(path).hex()
 
 
-def grammar_words(text: str) -> dict[str, object]:
+def grammar_words(text: str) -> dict[str, list[str]]:
     text = re.sub(r"//[^\n]*", "", text)
     keywords: dict[str, list[str]] = {}
     # A lexer rule may span lines and quote a `;`.
@@ -86,81 +86,6 @@ def grammar_words(text: str) -> dict[str, object]:
     }
 
 
-def module_sets(path: Path, wanted) -> set[str]:
-    """The strings of the module-level constants whose name `wanted` accepts,
-    following names, set operations, starred items and call arguments."""
-
-    module = ast.parse(path.read_text(encoding="utf-8"))
-    values: dict[str, list[ast.expr]] = {}
-    for node in module.body:
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value:
-            targets = [node.target]
-        else:
-            continue
-        for target in targets:
-            if isinstance(target, ast.Name):
-                values.setdefault(target.id, []).append(node.value)
-
-    def strings(node: ast.AST) -> set[str]:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return {node.value}
-        if isinstance(node, ast.Name):
-            return {s for value in values.get(node.id, []) for s in strings(value)}
-        if isinstance(node, ast.Call):
-            return {s for arg in node.args for s in strings(arg)}
-        if isinstance(node, (ast.Set, ast.Tuple, ast.List)):
-            return {s for item in node.elts for s in strings(item)}
-        if isinstance(node, ast.Starred):
-            return strings(node.value)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            return strings(node.left) | strings(node.right)
-        raise ValueError(f"{path}: unsupported constant form {ast.dump(node)[:80]}")
-
-    return {s for name, nodes in values.items() if wanted(name) for node in nodes for s in strings(node)}
-
-
-def catalog(src: Path) -> dict[str, list[str]]:
-    semantic = src / "pietto" / "semantic"
-    catalog_tree = ast.parse((semantic / "catalog.py").read_text(encoding="utf-8"))
-    functions = {
-        node.args[0].value
-        for node in ast.walk(catalog_tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "BuiltinFunction"
-        and node.args
-        and isinstance(node.args[0], ast.Constant)
-    }
-    functions |= module_sets(semantic / "catalog.py", lambda n: n == "SPECIAL_BUILTIN_FUNCTION_NAMES")
-    # Aggregates: every set the analyzer's classifier tests a call name against.
-    aggregates_tree = ast.parse((semantic / "aggregates.py").read_text(encoding="utf-8"))
-    classifier = [
-        node
-        for node in aggregates_tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "semantic_aggregate_call_name"
-    ]
-    if not classifier:
-        raise ValueError("aggregates.py: no semantic_aggregate_call_name")
-    aggregates: set[str] = set()
-    for node in ast.walk(classifier[0]):
-        if isinstance(node, ast.Compare) and isinstance(node.ops[0], ast.In):
-            tested = node.comparators[0]
-            found = module_sets(semantic / "aggregates.py", tested.id.__eq__) if isinstance(tested, ast.Name) else None
-            if not found:
-                raise ValueError(f"semantic_aggregate_call_name: unsupported test {ast.unparse(node)}")
-            aggregates |= found
-    return {
-        "types": sorted(module_sets(semantic / "catalog.py", lambda n: n == "BUILTIN_TYPE_NAMES")),
-        "functions": sorted(functions),
-        "aggregates": sorted(aggregates),
-        "windowFunctions": sorted(
-            module_sets(semantic / "window_semantics.py", lambda n: n == "WINDOW_FUNCTION_NAMES")
-        ),
-    }
-
-
 def blocks(tree: Path):
     for name in DOCS:
         lines = (tree / name).read_text(encoding="utf-8").splitlines()
@@ -180,182 +105,162 @@ def blocks(tree: Path):
         yield {"path": path.relative_to(tree).as_posix(), "line": 1}, path.read_text(encoding="utf-8")
 
 
-# Runs in a child interpreter with the tree's src first on sys.path.
-PARSE = r"""
-import json, re, sys
-sys.path.insert(0, sys.argv[1])
-from antlr4 import CommonTokenStream, InputStream
-from antlr4.atn.LexerATNSimulator import LexerATNSimulator
-from antlr4.ListTokenSource import ListTokenSource
-from antlr4.PredictionContext import PredictionContextCache
-from antlr4.Token import Token
-from antlr4.tree.Tree import TerminalNode
-from pietto.generated.PiettoLexer import PiettoLexer
-from pietto.generated.PiettoParser import PiettoParser
-from pietto.indentation import inject_indentation, join_parenthesized_lines
-from pietto.parser_api import parse_source
+def catalog(vocabulary: dict) -> dict[str, list[str]]:
+    if vocabulary["schema"] != "pietto.vocabulary.v1":
+        raise ValueError("unsupported Pietto vocabulary")
+    builtins = vocabulary["builtins"]
+    return {
+        "types": builtins["types"],
+        "functions": builtins["functions"] + builtins["specialFunctions"],
+        "aggregates": builtins["aggregates"] + builtins["groupTestAggregates"],
+        "windowFunctions": builtins["windowFunctions"],
+    }
 
-request = json.load(sys.stdin)
-missing = sorted(set(request["rules"]) - set(PiettoLexer.symbolicNames))
-literals = {name[1:-1] for name in PiettoLexer.literalNames if name.startswith("'")}
-unread = sorted({word for word in literals if word.isalpha()} - set(request["spellings"]))
-if missing or unread:
-    sys.exit(f"Pietto.g4 and its generated lexer disagree: keyword rules not in the lexer {missing}, "
-             f"lexer keywords not read from Pietto.g4 {unread}")
-keyword_types = {getattr(PiettoLexer, name) for name in request["rules"]}
-name_parents = (PiettoParser.IdentifierContext, PiettoParser.SoftKeywordContext, PiettoParser.TypeArgumentNameContext)
 
-class LineEndSimulator(LexerATNSimulator):
-    def consume(self, input):
-        character = input.LA(1)
-        if character == 0x0A or (character == 0x0D and input.LA(2) != 0x0A):
-            self.line += 1
-            self.column = 0
-        else:
-            self.column += 1
-        input.consume()
+def native_trees(tree: Path, texts: list[str]) -> list[dict]:
+    """Use the same layout, header and contextual-keyword passes as the parser oracle."""
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "sources.jsonl"
+        target = Path(tmp) / "trees.jsonl"
+        source.write_text(
+            "".join(
+                json.dumps({"source": i, "text": text, "path": "snippet.pietto"}) + "\n"
+                for i, text in enumerate(texts)
+            ),
+            encoding="utf-8",
+        )
+        env = dict(os.environ, PIETTO_PARSE_ORACLE=str(source), PIETTO_PARSE_TREES=str(target))
+        env.setdefault("CARGO_TARGET_DIR", str(Path(tmp) / "target"))
+        subprocess.run(
+            ["cargo", "test", "--locked", "-p", "pietto-syntax", "--test", "oracle_parse", "--", "--ignored"],
+            cwd=tree / "rust",
+            env=env,
+            check=True,
+            stdout=sys.stderr,
+        )
+        records = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    if [r["source"] for r in records] != list(range(len(texts))):
+        raise ValueError(f"{tree}: native parser did not retain every corpus tree")
+    return records
 
-class SourceLexer(PiettoLexer):
-    def __init__(self, input):
-        super().__init__(input)
-        self._interp = LineEndSimulator(self, self.atn, self.decisionsToDFA, PredictionContextCache())
 
-def source_tokens(text):
-    lexer = SourceLexer(InputStream(text))
-    lexer.removeErrorListeners()
-    tokens = []
-    while True:
-        token = lexer.nextToken()
-        tokens.append(token)
-        if token.type == Token.EOF:
-            return tokens
+def parse_tree(tree: Path) -> None:
+    # Each input runs in a separate interpreter so that generated modules from
+    # one revision cannot supply another revision's token names or parse rules.
+    from antlr4 import InputStream
+    from importlib.resources import files
+    from pietto.parser_api import parse_source
 
-def syntax_tree(text):
-    # The public parser admits the source; this tree supplies grammar roles.
-    raw = source_tokens(text)
-    joined = join_parenthesized_lines(
-        raw,
-        newline_type=PiettoLexer.NEWLINE,
-        open_type=PiettoLexer.LPAREN,
-        close_type=PiettoLexer.RPAREN,
-        window_type=PiettoLexer.WINDOW,
-        colon_type=PiettoLexer.COLON,
-        path=None,
-    )
-    if joined.diagnostics:
-        return None
-    tokens = list(
-        inject_indentation(
-            joined.tokens,
-            newline_type=PiettoLexer.NEWLINE,
-            indent_type=PiettoParser.INDENT,
-            dedent_type=PiettoParser.DEDENT,
-            path=None,
-        ).tokens
-    )
-    layout = {Token.EOF, PiettoLexer.NEWLINE, PiettoParser.INDENT, PiettoParser.DEDENT}
-    starts = [
-        index
-        for index, token in enumerate(tokens)
-        if token.column == 0 and token.type not in layout and (index == 0 or tokens[index - 1].type in layout)
-    ]
-    for index in starts:
-        token = tokens[index]
+    sys.path.insert(0, str(tree / "scripts"))
+    from dump_parse import PiettoParser, _oracle_tree
+    from parser_oracle.PiettoLexer import PiettoLexer
+
+    vocabulary = json.loads((tree / "grammar/vocabulary.json").read_text(encoding="utf-8"))
+    if vocabulary != json.loads(files("pietto").joinpath("vocabulary.json").read_text(encoding="utf-8")):
+        raise ValueError(f"{tree}: install a matching Pietto wheel")
+    for kind, generated in (("lexer", PiettoLexer), ("parser", PiettoParser)):
+        for key, names in vocabulary[kind].items():
+            if names != getattr(generated, key):
+                raise ValueError(f"{tree}: vocabulary and {kind}.{key} disagree")
+
+    request = json.load(sys.stdin)
+    keywords = {getattr(PiettoLexer, name) for name in request["rules"]}
+    literals = {s[1:-1] for s in PiettoLexer.literalNames if s.startswith("'") and s[1:-1].isalpha()}
+    if literals - set(request["spellings"]):
+        raise ValueError(f"{tree}: unrecognized keyword literals")
+    layout = {-1, PiettoLexer.NEWLINE, PiettoParser.INDENT, PiettoParser.DEDENT}
+    contextual = {getattr(PiettoParser, word.upper()) for word in request["contextual"]}
+    name_parents = {PiettoParser.ruleNames.index(name) for name in NAME_RULES}
+
+    def facts(text: str, record: dict) -> dict:
+        result = parse_source(text)
+        types = [int(kind) for kind in record["tokens"].split()]
+        if _oracle_tree(types) != record["tree"]:
+            raise ValueError(f"{tree}: native and ANTLR trees disagree on {text[:80]!r}")
+        # NEWLINE and the two synthetic indentation tokens can differ from
+        # the raw lexer stream. All other tokens retain their source order.
+        lines = re.split(r"\r\n|\r|\n", text)
+        tokens = PiettoLexer(InputStream("\n".join(lines))).getAllTokens()
+        raw = (token for token in tokens if token.type not in layout)
+        indices = (i for i, kind in enumerate(types) if kind not in layout)
+        located = dict(zip(indices, raw, strict=True))
+        roles, strings, numbers, comments = [], [], [], []
+        stack = []
+        for item in record["tree"].split():
+            if item == ")":
+                stack.pop()
+                continue
+            index = int(item[1:])
+            if item.startswith("r"):
+                stack.append(index)
+                continue
+            if index not in located:
+                continue
+            token = located[index]
+            kind = types[index]
+            if kind != token.type and not (
+                token.type == PiettoLexer.IDENTIFIER
+                and (kind in contextual or kind == PiettoParser.CONSTANT_NAME)
+            ):
+                raise ValueError(f"{tree}: unmatched token {token.text!r}")
+            if kind in contextual and PiettoParser.symbolicNames[kind].lower() != token.text:
+                raise ValueError(f"{tree}: unexpected contextual spelling {token.text!r}")
+            if kind in keywords or kind in contextual or token.text in request["contextual"]:
+                role = (
+                    "name"
+                    if stack[-1] in name_parents
+                    or kind in {PiettoLexer.IDENTIFIER, PiettoParser.CONSTANT_NAME}
+                    else "keyword"
+                )
+                roles.append([token.line - 1, token.column, token.text, role])
+            if token.type in (PiettoLexer.STRING, PiettoLexer.UNTERMINATED_STRING, PiettoLexer.NUMBER):
+                spans = numbers if token.type == PiettoLexer.NUMBER else strings
+                spans.append([token.line - 1, token.column, token.column + len(token.text)])
+        for number, line in enumerate(lines):
+            for column, char in enumerate(line):
+                if char == "#" and not any(s[0] == number and s[1] <= column < s[2] for s in strings):
+                    comments.append([number, column])
+                    break
+        for spans, columns in ((roles, (1,)), (strings, (1, 2)), (numbers, (1, 2)), (comments, (1,))):
+            for span in spans:
+                for i in columns:
+                    span[i] = len(lines[span[0]][: span[i]].encode("utf-16-le")) // 2
+        return {
+            "keywords": roles,
+            "strings": strings,
+            "numbers": numbers,
+            "comments": comments,
+            "diagnostics": [d.code for d in result.diagnostics],
+        }
+
+    endings = ["\n", "\r\n", "\r"]
+    checks = [e.join(["shape S:", "    id: Int", "shape T:", "    id: Int", ""]) for e in endings]
+    checks.append('query q:\n    from orders\n    select s = "😀" # label\n')
+    texts = checks + request["texts"]
+    records = native_trees(tree, texts)
+    results = [facts(text, record) for text, record in zip(texts, records, strict=True)]
+    for ending, check in zip(endings, results):
         if (
-            token.type == PiettoLexer.IDENTIFIER
-            and index + 1 < len(tokens)
-            and tokens[index + 1].type == PiettoLexer.COLON
+            check["keywords"] != [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]
+            or check["diagnostics"]
         ):
-            depth = 0
-            for candidate in tokens[index + 2:]:
-                if candidate.type in {Token.EOF, PiettoLexer.NEWLINE, PiettoParser.INDENT, PiettoParser.DEDENT}:
-                    break
-                depth += (candidate.type == PiettoLexer.LPAREN) - (candidate.type == PiettoLexer.RPAREN)
-                if candidate.type == PiettoLexer.ASSIGN and depth == 0:
-                    token.type = PiettoParser.CONSTANT_NAME
-                    break
-    parser = PiettoParser(CommonTokenStream(ListTokenSource(tokens)))
-    parser.removeErrorListeners()
-    tree = parser.script()
-    return None if parser.getNumberOfSyntaxErrors() else tree
-
-def keyword_roles(tree):
-    if tree is None:
-        return None
-    keywords = []
-    def walk(node):
-        if isinstance(node, TerminalNode):
-            token = node.symbol
-            if token.type in keyword_types and token.tokenIndex >= 0 and token.line > 0:
-                role = "name" if isinstance(node.parentCtx, name_parents) else "keyword"
-                keywords.append([token.line - 1, token.column, token.text, role])
-            return
-        for child in node.getChildren():
-            walk(child)
-    walk(tree)
-    keywords.sort()
-    return keywords
-
-def parsed_tree(text):
-    result = parse_source(text)
-    migrated_spelling = result.diagnostics and all(
-        diagnostic.code == "PIE-P1000"
-        and diagnostic.message.startswith("This spelling is not accepted by the modern syntax.")
-        for diagnostic in result.diagnostics
-    )
-    return result, syntax_tree(text) if result.ast is not None or migrated_spelling else None
-
-def self_check():
-    for name, text, expected in (
-        ("LF", "shape S:\n    id: Int\nshape T:\n    id: Int\n", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
-        ("CRLF", "shape S:\r\n    id: Int\r\nshape T:\r\n    id: Int\r\n", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
-        ("lone CR", "shape S:\r    id: Int\rshape T:\r    id: Int\r", [[0, 0, "shape", "keyword"], [2, 0, "shape", "keyword"]]),
-    ):
-        result, tree = parsed_tree(text)
-        if keyword_roles(tree) != expected:
-            sys.exit(
-                f"{name} parser role self-check failed: {keyword_roles(tree)!r}; "
-                f"diagnostics {[item.code for item in result.diagnostics]}"
-            )
-
-self_check()
-out = []
-for text in request["texts"]:
-    tokens = source_tokens(text)[:-1]
-    lines = re.split(r"\r\n|\r|\n", text)
-    def span(token):
-        return [token.line - 1, token.column, token.column + len(token.text)]
-    strings = [span(t) for t in tokens if t.type in (PiettoLexer.STRING, PiettoLexer.UNTERMINATED_STRING)]
-    comments = []
-    for number, line in enumerate(lines):
-        for column, char in enumerate(line):
-            if char == "#" and not any(s[0] == number and s[1] <= column < s[2] for s in strings):
-                comments.append([number, column])
-                break
-    result, tree = parsed_tree(text)
-    keywords = keyword_roles(tree)
-    out.append({
-        "keywords": keywords,
-        "strings": strings,
-        "numbers": [span(t) for t in tokens if t.type == PiettoLexer.NUMBER],
-        "comments": comments,
-        "diagnostics": [d.code for d in result.diagnostics],
-    })
-json.dump(out, sys.stdout)
-"""
+            raise ValueError(f"{tree}: line-ending check failed for {ending!r}")
+    if results[len(endings)]["comments"] != [[2, 20]]:
+        raise ValueError("UTF-16 column self-check failed")
+    json.dump(results[len(checks) :], sys.stdout)
 
 
-def parse(src: Path, rules: list[str], spellings: list[str], texts: list[str]) -> list[dict]:
-    # The child's stderr goes to ours, so a failure shows its reason.
+def parse(
+    tree: Path, rules: list[str], spellings: list[str], contextual: list[str], texts: list[str]
+) -> list[dict]:
+    request = {"rules": rules, "spellings": spellings, "contextual": contextual, "texts": texts}
     process = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", PARSE, str(src)],
-        input=json.dumps({"rules": rules, "spellings": spellings, "texts": texts}),
+        [sys.executable, "-I", "-B", __file__, "--parse-tree", str(tree)],
+        input=json.dumps(request),
         stdout=subprocess.PIPE,
-        check=False,
+        check=True,
         text=True,
     )
-    if process.returncode:
-        raise SystemExit(f"{src}: the parse step failed (exit {process.returncode}), see its error above")
     return json.loads(process.stdout)
 
 
@@ -369,8 +274,13 @@ def main(arguments: list[str]) -> int:
     for tree, tree_id in trees:
         words = grammar_words((tree / "grammar" / "Pietto.g4").read_text(encoding="utf-8"))
         rules = words.pop("_rules")
-        for key, values in {**words, **catalog(tree / "src")}.items():
+        vocabulary = json.loads((tree / "grammar/vocabulary.json").read_text(encoding="utf-8"))
+        parser_only = set(vocabulary["parser"]["symbolicNames"]) - set(vocabulary["lexer"]["symbolicNames"])
+        contextual = sorted(name.lower() for name in parser_only - {"INDENT", "DEDENT", "CONSTANT_NAME"})
+        for key, values in {**words, **catalog(vocabulary)}.items():
             language.setdefault(key, set()).update(values)
+        language["keywords"].update(contextual)
+        language["names"].update(contextual)
         fresh: list[str] = []
         for origin, text in blocks(tree):
             entry = corpus.setdefault(text, {"origins": [], "text": text})
@@ -378,7 +288,7 @@ def main(arguments: list[str]) -> int:
             if "parsedBy" not in entry:
                 entry["parsedBy"] = tree_id
                 fresh.append(text)
-        for text, facts in zip(fresh, parse(tree / "src", rules, words["keywords"], fresh)):
+        for text, facts in zip(fresh, parse(tree, rules, words["keywords"], contextual, fresh), strict=True):
             corpus[text].update(facts)
     fixtures = ROOT / "tests" / "fixtures"
     fixtures.mkdir(parents=True, exist_ok=True)
@@ -393,4 +303,7 @@ def main(arguments: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    if sys.argv[1:2] == ["--parse-tree"]:
+        parse_tree(Path(sys.argv[2]))
+    else:
+        sys.exit(main(sys.argv[1:]))
