@@ -7,6 +7,7 @@ import {Api, codes, explains, pietto, quietMs, servers, sleep, span, waitFor} fr
 
 export async function run(): Promise<void> {
   const root = process.env.PIETTO_HOST_ROOT!;
+  const emission = JSON.parse(process.env.PIETTO_EMISSION!) as {select: string; identifierCase: string; from029: boolean};
   const workspace = process.env.PIETTO_HOST_WORKSPACE!;
   const installedPath = process.env.PIETTO_HOST_INSTALLED_PATH;
   const project = path.join(workspace, 'project');
@@ -127,7 +128,8 @@ export async function run(): Promise<void> {
     assert.ok(hovers[0].range);
     assert.equal(document.getText(hovers[0].range), 'User');
     const hoverText = hovers[0].contents.map(item => typeof item === 'string' ? item : item.value).join('\n');
-    assert.equal(hoverText.replaceAll('&nbsp;', ' '), 'shape User');
+    assert.equal(hoverText.replaceAll('&nbsp;', ' ').replaceAll('\n\n', '\n'),
+      emission.from029 ? 'shape User\n  id: Int\n  email: Text | None' : 'shape User');
     const targets = [];
     for (const [position, expected] of [[typePosition, [0, 0, 2, 22]], [fromPosition, [4, 0, 4, 51]]] as const) {
       const locations = await waitFor<vscode.Location[]>('an exact definition target', async () => {
@@ -199,12 +201,13 @@ export async function run(): Promise<void> {
     // The empty last line: no word is being typed there.
     const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', facts, new vscode.Position(document.lineCount - 1, 0));
     const kinds = (label: string) => list.items.filter(item => (typeof item.label === 'string' ? item.label : item.label.label) === label).map(item => item.kind ?? -1).sort((a, b) => a - b);
-    const {Keyword, Snippet, Class, Function, Text} = vscode.CompletionItemKind;
+    const {Keyword, Snippet, Class, Function, Text, Struct} = vscode.CompletionItemKind;
     assert.deepEqual(kinds('select'), [Keyword]);
     assert.deepEqual(kinds('shape'), [Keyword, Snippet], 'The keyword and the extension\'s snippet.');
+    if (emission.from029) assert.deepEqual(kinds('model'), [Keyword, Snippet]);
     assert.deepEqual(kinds('Int'), [Class]);
     assert.deepEqual(kinds('coalesce'), [Function]);
-    assert.deepEqual(kinds('audit_users'), [Text], 'A name that the open file writes.');
+    assert.deepEqual(kinds('audit_users'), [emission.from029 ? Struct : Text], 'A name that the open file writes.');
     assert.deepEqual(kinds('emails'), [], 'A name that only another open file writes.');
     const snippets = list.items.filter(item => item.kind === Snippet).length;
     return {items: list.items.length, snippets};
@@ -434,7 +437,7 @@ export async function run(): Promise<void> {
     await vscode.window.showTextDocument(document);
     await vscode.commands.executeCommand('pietto.previewSql');
     const mysql = await previewNamed('preview-mysql.pietto.1.mysql.sql');
-    assert.equal(mysql.getText(), 'SELECT\n    `id` AS `id`\nFROM `fixture`.`items`');
+    assert.equal(mysql.getText(), emission.select + '\n    `id` AS `id`\nFROM `fixture`.`items`');
     assert.equal(mysql.languageId, 'sql');
     assert.equal(readFileSync(mysqlPreview.fsPath, 'utf8'), document.getText(), 'Preview did not write the source file.');
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(preview));
@@ -472,7 +475,7 @@ export async function run(): Promise<void> {
     const report = await previewNamed('blocked.pietto.query.large_items.postgres.blocked.txt');
     assert.equal(report.languageId, 'plaintext');
     assert.equal(report.getText(), 'query large_items in models/blocked.pietto, PostgreSQL\npietto.sql-emission.v1 BLOCKED\n'
-      + 'blocker PIE-B1004 MISSING_EVIDENCE: identifier_case_declaration_missing\n  hint: add {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"\n');
+      + 'blocker PIE-B1004 MISSING_EVIDENCE: ' + emission.identifierCase + '\n  hint: add {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"\n');
     return {report: report.getText()};
   });
 
@@ -514,7 +517,7 @@ export async function run(): Promise<void> {
     assert.equal(await document.save(), true);
     const nodes = await listed('the saved column', found => found[2]?.children?.length === 2);
     const ms = Math.round(performance.now() - saved);
-    assert.deepEqual(nodes, emitRelations([id, {label: 'doubled: Int', description: 'unknown'}]));
+    assert.deepEqual(nodes, emitRelations([id, {label: 'doubled: Int', description: emission.from029 ? 'non_null' : 'unknown'}]));
     assert.equal(await marked(), undefined);
     const undo = new vscode.WorkspaceEdit();
     undo.delete(blocked, new vscode.Range(document.positionAt(disk.length), document.positionAt(document.getText().length)));
@@ -582,7 +585,7 @@ export async function run(): Promise<void> {
     assert.equal(await document.save(), true);
     return document;
   };
-  const evidence = (name: string) => [`query ${name}: MISSING_EVIDENCE: identifier_case_declaration_missing\nadd {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"`,
+  const evidence = (name: string) => [`query ${name}: MISSING_EVIDENCE: ${emission.identifierCase}\nadd {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"`,
     'PIE-B1004', vscode.DiagnosticSeverity.Warning, 'pietto emit-sql (postgres)', [0, 0, 0, 0]];
 
   await step('target diagnostics are off by default; turned on, a save shows the root\'s emit-sql refusals as Warnings, an edit clears them, and a save shows none while another file of the root is unsaved', async () => {

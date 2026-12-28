@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         # 0.1.10 is the minimum; 0.1.11 adds the editor features.
-        pietto: ['0.1.10', '0.1.11', '0.1.12', '0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.2.4', '0.2.5', '0.2.6', '0.2.7']
+        pietto: ['0.1.10', '0.1.11', '0.1.12', '0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.2.4', '0.2.5', '0.2.6', '0.2.7', '0.2.8', '0.2.9']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,14 +57,14 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       # .local/pietto-venv is the interpreter the tests use when PIETTO_TEST_PYTHON is unset.
-      - name: Install the pietto 0.2.7 wheel from PyPI
+      - name: Install the pietto 0.2.9 wheel from PyPI
         run: |
           python -m venv .local/pietto-venv
-          .local/pietto-venv/Scripts/python.exe -m pip install --only-binary=pietto "pietto==0.2.7"
+          .local/pietto-venv/Scripts/python.exe -m pip install --only-binary=pietto "pietto==0.2.9"
       - run: node --test out/tests/*.test.js
       - run: npm run test:host
       - run: npm run test:restricted
-      # pietto 0.2.7 announces every editor feature, so no host step may skip for a capability.
+      # pietto 0.2.9 announces every editor feature, so no host step may skip for a capability.
       - name: Check that no host step was skipped for a capability
         run: |
           node -e '

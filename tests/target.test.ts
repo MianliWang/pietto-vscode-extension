@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {fileTargets, parseFileTargets, parseProjectTargets, projectTargets, range, sourceLines, TargetResult} from '../src/target';
 import {ProjectTarget} from '../src/launch';
-import {python, pythonArguments} from './editor';
+import {emissionFixture, python, pythonArguments} from './editor';
 
 const token = {onCancellationRequested: () => ({dispose() {}})};
 const problems = (result: TargetResult) => {
@@ -162,7 +162,8 @@ test('the real pietto emit-sql: target problems of a project root and of single 
     };
     const field = (ordinal: number, name: string, column: string, storage: unknown, domain: unknown) => ({ordinal, name, column, representation: {storage, nullable: false, domain}});
     write('pietto.toml', 'schema_version = 2\n\n[sources]\ninclude = ["models/*.pietto"]\n');
-    write('contract.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'postgres', release: '18.6'},
+    const emission = emissionFixture();
+    write('contract.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'postgres', release: emission.postgres},
       sources: [{selector: {module: 'models/items.pietto', kind: 'source', name: 'items'}, relation: {namespace: 'fixture', name: 'items'}, scan: 'relation_rows',
         premises: [{key: 'row_domain_matches', scope: 'source', value: true}, {key: 'read_only_object', scope: 'source', value: true}], fields: [
           field(0, 'id', 'item_id', {kind: 'pg_int8'}, {kind: 'int_range', min: '0', max: '100'}),
@@ -175,7 +176,7 @@ test('the real pietto emit-sql: target problems of a project root and of single 
     const request: ProjectTarget = {root: project, dialect: 'postgres', contract: 'contract.json'};
     const run = (asked = request) => projectTargets(python(), pythonArguments(), asked, token);
     const evidenceAt = (module: string, name: string) => ({path: module, location: null, code: 'PIE-B1004', related: [],
-      message: `query ${name}: MISSING_EVIDENCE: identifier_case_declaration_missing\nadd {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"`});
+      message: `query ${name}: MISSING_EVIDENCE: ${emission.identifierCase}\nadd {"key":"identifier_case","scope":"statement","value":"quoted_exact"} to "environment"`});
     // The table active_items is VERIFIED; both queries miss evidence, which has no location.
     assert.deepEqual(problems(await run()), [evidenceAt('models/items.pietto', 'small_items'), evidenceAt('models/blocked.pietto', 'large_items')]);
     // An untyped all-None output: a check warning (PIE-S2385), which leaves the located refusal shown.
@@ -183,15 +184,22 @@ test('the real pietto emit-sql: target problems of a project root and of single 
     const located = problems(await run());
     assert.deepEqual(located.map(found => [found.path, found.code, found.location]), [
       ['models/items.pietto', 'PIE-B1004', null], ['models/blocked.pietto', 'PIE-B1003', {line: 9, column: 9, endLine: 9, endColumn: 17}]]);
-    assert.match(located[1].message, /^query large_items: UNSUPPORTED_RULE: expression_evidence_unavailable\n./);
+    assert.match(located[1].message, /^query large_items: UNSUPPORTED_RULE: expression_evidence_(?:unavailable|missing)\n./);
     // A check error: pietto lsp shows it, and the root shows nothing.
     write('models/blocked.pietto', blocked.replace('        id\n', '        emial\n'));
     assert.deepEqual(problems(await run()), []);
     write('models/blocked.pietto', blocked);
-    assert.deepEqual(problems(await run({...request, dialect: 'mysql'})), [['table', 'active_items', 'models/items.pietto'], ['query', 'small_items', 'models/items.pietto'], ['query', 'large_items', 'models/blocked.pietto']]
-      .map(([kind, name, module]) => ({path: module, location: null, related: [], message: `${kind} ${name}: emission_contract_schema: Emission contract target family conflicts with --dialect. (path: target/family)`})));
-    assert.deepEqual(problems(await run({...request, contract: 'none.json'})),
-      [{path: 'none.json', location: null, related: [], message: 'emission_contract_read: Emission contract file could not be opened inside the project root. (path: none.json)'}]);
+    const conflict = problems(await run({...request, dialect: 'mysql'}));
+    if (emission.from029) {
+      assert.deepEqual(conflict.map(found => [found.path, found.location, found.related]), [['contract.json', null, []]]);
+      assert.match(conflict[0].message, /^emission_contract_schema: .*postgres.*mysql.*\(path: target\/family\)$/);
+    } else {
+      assert.deepEqual(conflict, [['table', 'active_items', 'models/items.pietto'], ['query', 'small_items', 'models/items.pietto'], ['query', 'large_items', 'models/blocked.pietto']]
+        .map(([kind, name, module]) => ({path: module, location: null, related: [], message: `${kind} ${name}: emission_contract_schema: Emission contract target family conflicts with --dialect. (path: target/family)`})));
+    }
+    const absent = problems(await run({...request, contract: 'none.json'}));
+    assert.deepEqual(absent.map(found => [found.path, found.location, found.related]), [['none.json', null, []]]);
+    assert.match(absent[0].message, /^emission_contract_read: .+ \(path: none\.json\)$/);
     write('pietto.toml', 'schema_version = 2\nbogus = 1\n\n[sources]\ninclude = ["models/*.pietto"]\n');
     assert.deepEqual(problems(await run()), [], 'pietto lsp reports the configuration error.');
 

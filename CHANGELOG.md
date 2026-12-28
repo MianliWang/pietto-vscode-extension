@@ -5,8 +5,11 @@
 - Highlight change blocks and recursive relations. Type `change` for a
   create and insert example or `recursive` for distinct or bounded walks.
   These snippets need Pietto 0.2.7.
+- Highlight models and paths, checks, grouping sets, explicit null ordering
+  and the new temporal built-ins. Use the `model` snippet to declare
+  measures with Pietto 0.2.9.
 - Refresh the grammar fixtures from the compiler vocabulary and parser
-  oracle. Exercise the released wheels through 0.2.7 in CI.
+  oracle. Exercise the released wheels through 0.2.9 in CI.
 
 - **Pietto: Preview Project SQL (Module)** leaves the location out of the
   report line of a diagnostic without a source path, as pietto 0.2.1 and later

@@ -33,7 +33,7 @@ function expand(body: string[]): string {
 const indent = (text: string, width = 4) => text.split('\n').map(line => ' '.repeat(width) + line).join('\n');
 const file = (...declarations: string[]) => declarations.join('\n\n') + '\n';
 
-const ORDER = 'shape Order:\n    id: Int\n    customer_id: Int\n    amount_cents: Int\n    paid: Bool';
+const ORDER = 'shape Order:\n    id: Int\n    customer_id: Int\n    amount_cents: Int\n    paid: Bool\n    order_key = unique(id)';
 const ORDERS = 'source orders: Order = postgres.table("shop.orders")';
 const CUSTOMER = 'shape Customer:\n    id: Int\n    name: Text';
 const CUSTOMERS = 'source customers: Customer = postgres.table("shop.customers")';
@@ -83,6 +83,7 @@ const singleFile: Record<string, (snippet: string) => string> = {
 // Each snippet that needs an explicit-module project inside the one module of
 // the smallest project that checks it.
 const projectModule: Record<string, (snippet: string) => string> = {
+  Model: snippet => file(ORDER, ORDERS, snippet),
   'Query parameter': snippet => file(ORDER, ORDERS, snippet),
   'Collect query': snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS, snippet),
   Unnest: snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS, expand(snippets['Collect query'].body),
@@ -149,7 +150,14 @@ test('expanded snippets pass the real Pietto check and are already formatted', (
     }
     for (const [name, wrap] of Object.entries(projectModule)) {
       const folder = path.join(directory, name.replace(/\W+/g, '_'));
-      assertClean(project(folder, { 'a.pietto': wrap(expand(snippets[name].body)) }), ['--project', folder]);
+      const paths = project(folder, { 'a.pietto': wrap(expand(snippets[name].body)) });
+      if (name === 'Model' && /\b0\.(?:1\.\d+|2\.[0-8])\b/.test(version.output)) {
+        const check = pietto('check', '--project', folder);
+        assert.equal(check.status, 1, check.output);
+        assert.match(check.output, /PIE-P/, check.output);
+      } else {
+        assertClean(paths, ['--project', folder]);
+      }
     }
     const pair = path.join(directory, 'Export_Import');
     assertClean(project(pair, {

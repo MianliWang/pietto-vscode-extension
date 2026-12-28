@@ -176,7 +176,7 @@ test('the real pietto explain --project lists the example project and the host e
     assert.deepEqual(emitted?.map(node => node.label), (await explained(project)).relations?.map(item => `${item.kind} ${item.name}`));
     // Enum and shape columns name their declaring module; a collection lists its element columns.
     write('models/types.pietto', 'enum Tier:\n    gold\n    silver\n\nshape Addr:\n    city: Text\n\nexport (\n    enum Tier,\n    shape Addr)\n');
-    write('models/accounts.pietto', 'from "models/types.pietto" import (\n    enum Tier as Level,\n    shape Addr)\n\nshape Acct:\n    id: Int\n    level: Level\n    addr: Addr\n    note: Text | None\n\n'
+    write('models/accounts.pietto', 'from "models/types.pietto" import (\n    enum Tier as Level,\n    shape Addr)\n\nshape Acct:\n    id: Int\n    level: Level\n    addr: Addr\n    note: Text | None\n    acct_key = unique(id)\n\n'
       + 'source accts: Acct = postgres.table("accts")\n\nsource notes: Acct = postgres.table("notes")\n\nquery typed:\n    from accts\n    select:\n        level\n        addr\n\n'
       + 'query with_notes:\n    let recent:\n        capture accts\n        from notes\n        where notes.id == accts.id\n        select:\n            id\n            note\n        order by id\n    from accts\n    select:\n        id\n        recent_notes = collect recent\n');
     const typed = await relationColumns(python(), pythonArguments(), project, token);

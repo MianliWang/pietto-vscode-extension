@@ -12,6 +12,8 @@
     {"include": "#shape-declaration"},
     {"include": "#source-declaration"},
     {"include": "#change-declaration"},
+    {"include": "#model-declaration"},
+    {"include": "#check-declaration"},
     {"include": "#relation-declaration"},
     {"include": "#relationship-declaration"},
     {"include": "#constant-declaration"},
@@ -51,11 +53,11 @@
     },
     "number": {"match": "\\b[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?\\b", "name": "constant.numeric.pietto"},
     "builtin-type": {
-      "match": "\\b(?:Any|Bool|Bytes|Date|Decimal|Float|Int|Json|Text|Timestamp|UUID)\\b",
+      "match": "\\b(?:Any|Bool|Bytes|Date|Decimal|Duration|Float|Instant|Int|Json|Text|Timestamp|UUID)\\b",
       "name": "support.type.builtin.pietto"
     },
     "builtin-function": {
-      "match": "\\b(?:abs|add_months|coalesce|concat|contains|date_of|date_trunc|day|ends_with|hour|len|lower|lpad|matches|minute|month|now|nullif|replace|round|same_value|sign|starts_with|substr|trim|upper|year)(?=[ \\t]*\\()",
+      "match": "\\b(?:abs|add_months|coalesce|concat|contains|date_bin|date_of|date_trunc|day|day_of_year|days|ends_with|grouping|grouping_id|hour|hours|instant|iso_week|iso_year|len|local|lower|lpad|matches|microsecond|microseconds|milliseconds|minute|minutes|month|months_between|now|nullif|quarter|replace|round|same_value|second|seconds|sign|starts_with|substr|total_seconds|trim|upper|weekday|weeks|year)(?=[ \\t]*\\()",
       "name": "support.function.builtin.pietto"
     },
     "builtin-aggregate": {
@@ -102,7 +104,7 @@
     "module-item": {
       "patterns": [
         {
-          "match": "\\b((?:enum|query|shape|source|table|type))[ \\t]+([A-Za-z_][A-Za-z_0-9]*)(?:[ \\t]+(as)[ \\t]+([A-Za-z_][A-Za-z_0-9]*))?",
+          "match": "\\b((?:constant|enum|model|query|shape|source|table|type))[ \\t]+([A-Za-z_][A-Za-z_0-9]*)(?:[ \\t]+(as)[ \\t]+([A-Za-z_][A-Za-z_0-9]*))?",
           "captures": {
             "1": {"name": "storage.type.pietto"},
             "2": {"name": "entity.name.type.pietto"},
@@ -346,6 +348,38 @@
         {"include": "#expression"}
       ]
     },
+    "model-declaration": {
+      "begin": "^(model)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)(?=[ \\t]*:)",
+      "beginCaptures": {"1": {"name": "storage.type.pietto"}, "2": {"name": "entity.name.type.pietto"}},
+      "while": "^(?=[ \\t]|\\n|#|\\))",
+      "patterns": [
+        {
+          "match": "^[ \\t]+([A-Za-z_][A-Za-z_0-9]*)[ \\t]*(=)[ \\t]*([A-Za-z_][A-Za-z_0-9]*)[ \\t]+(on)\\b",
+          "captures": {
+            "1": {"name": "variable.other.pietto"},
+            "2": {"name": "keyword.operator.assignment.pietto"},
+            "3": {"name": "variable.other.pietto"},
+            "4": {"name": "keyword.other.clause.pietto"}
+          }
+        },
+        {"include": "#expression"}
+      ]
+    },
+    "check-declaration": {
+      "begin": "^(check)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)",
+      "beginCaptures": {"1": {"name": "storage.type.pietto"}, "2": {"name": "entity.name.type.pietto"}},
+      "while": "^(?=[ \\t]|\\n|#|\\))",
+      "patterns": [
+        {
+          "comment": "The final ensure lines up with the first clause. Further in, ensure can be a field.",
+          "begin": "^(?=([ \\t]+)(?:let|from)\\b)",
+          "while": "^(?:\\1(ensure)\\b)?",
+          "whileCaptures": {"1": {"name": "keyword.other.clause.pietto"}},
+          "patterns": [{"include": "#clause"}, {"include": "#expression"}]
+        },
+        {"include": "#expression"}
+      ]
+    },
     "relation-declaration": {
       "begin": "^(table|query)[ \\t]+([A-Za-z_][A-Za-z_0-9]*)",
       "beginCaptures": {"1": {"name": "storage.type.pietto"}, "2": {"name": "entity.name.type.pietto"}},
@@ -359,6 +393,22 @@
     },
     "clause": {
       "patterns": [
+        {
+          "begin": "^([ \\t]+)(group)[ \\t]+(by)\\b",
+          "beginCaptures": {"2": {"name": "keyword.other.clause.pietto"}, "3": {"name": "keyword.other.clause.pietto"}},
+          "while": "^(?=\\1[ \\t]|[ \\t]*(?:#|$))",
+          "patterns": [
+            {
+              "match": "(?:^|\\G|(?<=[,:]))[ \\t]*(?:(rollup|cube)|(grouping)[ \\t]+(sets))(?=[ \\t]*\\()",
+              "captures": {
+                "1": {"name": "keyword.other.clause.pietto"},
+                "2": {"name": "keyword.other.clause.pietto"},
+                "3": {"name": "keyword.other.clause.pietto"}
+              }
+            },
+            {"include": "#expression"}
+          ]
+        },
         {
           "begin": "^([ \\t]+)(recursive)[ \\t]+(union)[ \\t]+(distinct|all)(?:[ \\t]+(limit)[ \\t]+([0-9_]+))?[ \\t]*(:)",
           "beginCaptures": {
@@ -440,6 +490,7 @@
       "patterns": [
         {"include": "#comment"},
         {"include": "#string"},
+        {"include": "#total"},
         {"include": "#number"},
         {"include": "#cast"},
         {
@@ -489,7 +540,11 @@
           "captures": {"1": {"name": "keyword.other.window.pietto"}, "2": {"name": "keyword.other.window.pietto"}}
         },
         {
-          "match": "(?<=[\\w)\\\"'])[ \\t]+(asc|desc)\\b(?=[ \\t]*(?:[,)#]|$))",
+          "match": "(?<=[\\w)\\\"'])[ \\t]+(nulls)[ \\t]+(first|last)\\b(?=[ \\t]*(?:[,)#]|$|rows\\b|range\\b|groups\\b))",
+          "captures": {"1": {"name": "keyword.other.clause.pietto"}, "2": {"name": "keyword.other.clause.pietto"}}
+        },
+        {
+          "match": "(?<=[\\w)\\\"'])[ \\t]+(asc|desc)\\b(?=[ \\t]*(?:[,)#]|$|nulls[ \\t]+(?:first|last)\\b|rows\\b|range\\b|groups\\b))",
           "captures": {"1": {"name": "keyword.other.clause.pietto"}}
         },
         {
@@ -528,6 +583,28 @@
         {"include": "#operator"},
         {"include": "#punctuation"}
       ]
+    },
+    "total": {
+      "begin": "\\b(total)[ \\t]*(\\()",
+      "beginCaptures": {"1": {"name": "entity.name.function.pietto"}, "2": {"name": "punctuation.parenthesis.begin.pietto"}},
+      "end": "\\)",
+      "endCaptures": {"0": {"name": "punctuation.parenthesis.end.pietto"}},
+      "patterns": [
+        {
+          "comment": "Only total takes by keys. An expression such as by - 1 or by is None takes precedence.",
+          "match": "(?:^|(?<=,))[ \\t]*(by)[ \\t]+(?!(?:and|or|like|between)\\b|(?:is|in|if)\\b[ \\t]*(?=[\\w(\"'])|not[ \\t]+(?:in|like)\\b)(?=[\\w\"'])",
+          "captures": {"1": {"name": "keyword.other.clause.pietto"}}
+        },
+        {"include": "#parenthesized-expression"},
+        {"include": "#expression"}
+      ]
+    },
+    "parenthesized-expression": {
+      "begin": "\\(",
+      "beginCaptures": {"0": {"name": "punctuation.parenthesis.begin.pietto"}},
+      "end": "\\)",
+      "endCaptures": {"0": {"name": "punctuation.parenthesis.end.pietto"}},
+      "patterns": [{"include": "#parenthesized-expression"}, {"include": "#expression"}]
     },
     "cast": {
       "begin": "\\b(cast)[ \\t]*(\\()",

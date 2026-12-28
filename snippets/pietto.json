@@ -76,6 +76,15 @@
     ],
     "description": "Keep each path through an explicit maximum depth, starting at depth zero."
   },
+  "Model": {
+    "prefix": "model",
+    "body": [
+      "model ${1:orders}:",
+      "    ${2:order_count} = count()",
+      "    ${3:order_total} = sum(${4:amount_cents})$0"
+    ],
+    "description": "Declare measures for an existing relation with a unique key in a Pietto 0.2.9+ project."
+  },
   "Grouped query": {
     "prefix": "query",
     "body": [
@@ -136,7 +145,7 @@
       "    from ${3}",
       "    select ${6}, ${9:name}, ${10:order_list} = collect ${2}$0"
     ],
-    "description": "Collect each row's matching rows of a relation let, which ends in order by, into one nested field, in an explicit-module project (schema_version = 2)."
+    "description": "Collect related rows into one field in an explicit-module project. End the order with a declared unique key."
   },
   "Unnest": {
     "prefix": "unnest",
@@ -203,12 +212,12 @@
   },
   "Import": {
     "prefix": "import",
-    "body": ["from \"${1:models/a.pietto}\" import ${2|source,shape,query,def,relationship,type,enum|} ${3:orders}$0"],
+    "body": ["from \"${1:models/a.pietto}\" import ${2|source,shape,query,def,relationship,type,enum,table,model,constant|} ${3:orders}$0"],
     "description": "Import a declaration of another module of an explicit-module project, with its kind."
   },
   "Export": {
     "prefix": "export",
-    "body": ["export ${1|source,shape,query,def,relationship,type,enum|} ${2:orders}$0"],
+    "body": ["export ${1|source,shape,query,def,relationship,type,enum,table,model,constant|} ${2:orders}$0"],
     "description": "Export a declaration of this module of an explicit-module project, with its kind."
   }
 }

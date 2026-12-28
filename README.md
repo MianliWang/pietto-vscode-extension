@@ -19,6 +19,12 @@ Use **pietto 0.2.7** or later for the `change` and `recursive` snippets.
 Older compilers report errors for these forms. Review `change` SQL with
 `pietto emit-change`. The extension never applies it.
 
+Use **pietto 0.2.9** or later for the `model` snippet. In an explicit-module
+project, start with a relation that has a unique key. Type `model`, select its
+name and choose the column to sum. Try the [orders and lines example](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/models.md).
+Highlighting also recognizes checks, grouping sets and explicit null ordering.
+Changing the interpreter changes which forms the compiler accepts.
+
 Install the current release in a virtual environment with standard CPython
 3.13 or 3.14.
 
@@ -143,25 +149,15 @@ Run one Pietto diagnostics source per file; if another tool already runs
 Each feature below needs **pietto 0.1.11** or later. The extension turns on
 whatever the server announces when it starts, without looking at its version.
 pietto 0.1.10 announces diagnostics only, so with it these features are absent
-and nothing reports an error. The server's
-[editor-lsp.md](https://github.com/MianliWang/pietto/blob/v0.1.11/docs/editor-lsp.md)
-describes each of them exactly; the surface is alpha and may change in a later
-pietto release.
+and nothing reports an error. Later servers extend the same providers.
+Consult the [0.2.9 editor guide](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/editor-lsp.md)
+for the current alpha features and their limits.
 
-- **Hover and go to definition** cover a shape field's type, a `type`
-  alias's base type and a `from` reference, following imports and re-exports
-  in a `schema_version = 2` project root. What else they cover depends on
-  the mode. In single file mode: the parameter and result types of a
-  `constraint` and a `derive`, the field reads of a relation with a JOIN, and
-  relationship calls. In a module of a project root: the field and `let`
-  reads of the `let` values, `select` items and `where` of a relation
-  without a JOIN, and a `from` that reads a relation `let`. A builtin type,
-  and a field of a relation `let`, has a hover but no definition. Other uses
-  have neither, such as the reads of a relation without a JOIN and `let`
-  uses in single file mode, a JOIN relation's reads, relationship calls and
-  a `from` that reads a table function in a project, and in both a
-  `source`'s type, the parameter and result types of a `def`, the parameter
-  types of a relationship or a query header, and `def` calls and parameters.
+- **Hover and go to definition** follow names within the checked scope,
+  including imports in explicit-module projects. Pietto 0.2.9 shows
+  columns on a shape, the key and cardinality of a model path, and how
+  the query counts a measure. A built-in can have a hover without a
+  source location.
 - **Outline** (document symbols) lists the named top-level declarations of
   the file in source order.
 - **Go to Symbol in Workspace** searches those declarations in every module
@@ -175,18 +171,14 @@ pietto release.
   file. It writes nothing until you save and ignores the tab and indentation
   options, because `pietto fmt` has one layout. A file that `pietto fmt`
   refuses, such as one with a syntax error, gets no change.
-- **Completion** offers one list everywhere in a file: Pietto keywords, the
-  builtin types, functions and aggregates, and the names that the open file
-  writes outside comments and strings, except the word you are typing. It
-  reads no other file. In Pietto files the list replaces VS Code's word-based
-  suggestions, so words that only other open files write are not offered. The
-  extension's snippets stay, so a word such as `shape` appears as a keyword
-  and as a snippet.
+- **Completion** includes Pietto keywords, built-ins and names from the
+  open file. Pietto 0.2.9 also uses scope and offers columns after a dot.
+  Snippets stay available. Type `model` to see both the keyword and the
+  snippet with 0.2.9.
 
-These features read the analysis behind the diagnostics: a module with errors
-of its own, a module of a `schema_version = 1` root, or a file that shows one
-of the editor-only messages above gets no hover, definition, symbols or links
-until that is fixed. Formatting and completion read only the editor's text.
+During an edit the server can retain the last good facts for hover
+and navigation. Save the project and check it again before relying on
+a result. Formatting uses the editor's text.
 
 ### Format on save
 
@@ -327,8 +319,9 @@ language server itself stays without backend refusals.
 - Each `PIE-B…` refusal is shown at its location, or at the start of its
   module when it has none, such as `PIE-B1004 MISSING_EVIDENCE` for a premise
   that the contract lacks. A project entry starts with its table or query, for
-  example `query large_items: MISSING_EVIDENCE: identifier_case_declaration_missing`,
-  and the suggestion follows on a second line.
+  example `query large_items: MISSING_EVIDENCE: identifier_case_premise_missing`.
+  Pietto through 0.2.7 uses `identifier_case_declaration_missing` for the
+  same premise. The suggestion follows on a second line.
 - `emit-sql`'s own errors are shown too, such as a contract that cannot be
   read or whose target family is not the dialect: an error of the whole batch
   at the contract file, else at `pietto.toml`; an error of one table or query
@@ -452,7 +445,7 @@ and every Pietto example, with the keyword roles, strings, numbers and
 comments that Pietto's own parser found). Each snippet expands into a small file or
 project. With a matching wheel we check it for diagnostics and run
 `pietto fmt --check`. On older releases we also check that syntax added
-in 0.2.7 is refused. The tests use an isolated interpreter (`-I`).
+in 0.2.7 or 0.2.9 is refused. The tests use an isolated interpreter (`-I`).
 Set `PIETTO_TEST_PYTHON` or install Pietto in `.local/pietto-venv`.
 
 Regenerate fixtures only from a trusted Pietto archive. The script runs
@@ -462,7 +455,7 @@ developer environment. Rust and Cargo are required for this step only.
 
 ```bash
 tree=$(mktemp -d)
-git -C ../pietto archive v0.2.7 | tar -x -C "$tree"
+git -C ../pietto archive v0.2.9 | tar -x -C "$tree"
 "$PIETTO_TEST_PYTHON" -I -B tests/sync_language.py "$tree"
 npm test
 ```
@@ -488,11 +481,11 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request to
 `main`. On Ubuntu 26.04 with Node 22 it runs `npm ci --ignore-scripts`, the
 build, the lint and the Node tests of `npm test`, with `PIETTO_TEST_PYTHON`
 set to a Python 3.13 virtual environment with pietto from PyPI, once with each
-of pietto 0.1.10, the minimum, 0.1.11, 0.1.12 and 0.2.0 through 0.2.7. On
+of pietto 0.1.10, the minimum, 0.1.11, 0.1.12 and 0.2.0 through 0.2.9. On
 Linux the host suites need a display, so CI runs them on Windows only: on
-`windows-latest` with Node 22 it installs the pietto 0.2.7 wheel from PyPI
+`windows-latest` with Node 22 it installs the pietto 0.2.9 wheel from PyPI
 with a native Python 3.13 into `.local/pietto-venv` and runs the build, the
-Node tests, `test:host` and `test:restricted`. pietto 0.2.7 announces every
+Node tests, `test:host` and `test:restricted`. pietto 0.2.9 announces every
 editor feature, so that job fails when the `test:host` results file lists a
 step skipped for a capability. `test:vsix` runs locally only.
 

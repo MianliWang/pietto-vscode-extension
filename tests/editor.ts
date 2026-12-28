@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {downloadAndUnzipVSCode} from '@vscode/test-electron';
@@ -27,6 +28,21 @@ export function pythonArguments(): string[] {
   const value: unknown = JSON.parse(process.env.PIETTO_TEST_PYTHON_ARGUMENTS ?? '[]');
   if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error('PIETTO_TEST_PYTHON_ARGUMENTS must be a JSON array of strings.');
   return value;
+}
+
+// The reviewed server releases and their emission diagnostics changed in 0.2.8.
+// Only test inputs use this information. The extension passes through the installed CLI's output.
+export function emissionFixture() {
+  const version = execFileSync(python(), [...pythonArguments(), '-I', '-B', '-c',
+    'from importlib.metadata import version; print(version("pietto"))'], {encoding: 'utf8'}).trim();
+  const legacy = /^0\.(?:1\.\d+|2\.[0-7])$/.test(version);
+  return {
+    from029: !/^0\.(?:1\.\d+|2\.[0-8])$/.test(version),
+    postgres: legacy ? '18.6' : '18.7',
+    mysql: legacy ? '8.4.12' : '8.4.13',
+    identifierCase: legacy ? 'identifier_case_declaration_missing' : 'identifier_case_premise_missing',
+    select: legacy ? 'SELECT' : "SELECT /*+ SET_VAR(optimizer_switch='derived_merge=on,firstmatch=on') */",
+  };
 }
 
 export const quietEditor = {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {projectPreviewArguments, ProjectRequest} from '../src/launch';
 import {parsePreview, parseProjectPreview, previewProjectSql, previewSql, ProjectPreviewResult, showIfCurrent} from '../src/preview';
-import {python, pythonArguments} from './editor';
+import {emissionFixture, python, pythonArguments} from './editor';
 
 const envelope = (fields: Record<string, unknown>) => JSON.stringify({schema_version: 1, command: 'emit-sql', ok: true, path: 'one.pietto', dialect: 'postgres', output: null, diagnostics: [], cli_errors: [], artifacts: [], ...fields});
 
@@ -175,12 +175,13 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
       + 'table active_items:\n    from items\n    select:\n        id\n        label\n\nquery small_items:\n    from items\n    where id < 10\n    select:\n        id\n');
     write('models/my things.pietto', 'shape Thing:\n    id: Int\n    label: Text\n\nsource things: Thing = mysql.table("fixture.things")\n\n'
       + 'table all_things:\n    from things\n    select:\n        id\n        label\n');
-    write('contracts/pg.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'postgres', release: '18.6'},
+    const emission = emissionFixture();
+    write('contracts/pg.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'postgres', release: emission.postgres},
       sources: [{selector: {module: 'models/pg.pietto', kind: 'source', name: 'items'}, relation: {namespace: 'fixture', name: 'items'}, scan: 'relation_rows', premises, fields: [
         field(0, 'id', 'item_id', {kind: 'pg_int8'}, {kind: 'int_range', min: '0', max: '100'}),
         field(1, 'label', 'item_label', {kind: 'pg_text'}, {kind: 'text', max_characters: 64, encoding: 'UTF8', collation: 'C', padding: 'NO PAD'})]}],
       environment: [{key: 'client_encoding', scope: 'statement', value: 'UTF8'}, {key: 'operator_environment', scope: 'statement', value: 'builtin_only'}]}));
-    write('contracts/my.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'mysql', release: '8.4.12'},
+    write('contracts/my.json', JSON.stringify({format: 'pietto.emission-contract.v1', target: {family: 'mysql', release: emission.mysql},
       sources: [{selector: {module: 'models/my things.pietto', kind: 'source', name: 'things'}, relation: {namespace: 'fixture', name: 'things'}, scan: 'relation_rows', premises, fields: [
         field(0, 'id', 'thing_id', {kind: 'my_bigint'}, {kind: 'int_range', min: '0', max: '100'}),
         field(1, 'label', 'thing_label', {kind: 'my_varchar', length: 64}, {kind: 'text', max_characters: 64, encoding: 'utf8mb4', collation: 'utf8mb4_0900_bin', padding: 'NO PAD'})]}],
@@ -189,7 +190,7 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
     const single = path.join(directory, 'single.pietto');
     writeFileSync(single, 'shape Item:\n    id: Int\n\nsource items: Item = mysql.table("fixture.items")\n\nquery item_ids:\n    from items\n    select:\n        id\n');
 
-    assert.deepEqual(await previewSql(python(), pythonArguments(), single, 'mysql', token), {status: 'ready', artifacts: [{kind: 'relation', name: 'item_ids', sql: 'SELECT\n    `id` AS `id`\nFROM `fixture`.`items`'}]});
+    assert.deepEqual(await previewSql(python(), pythonArguments(), single, 'mysql', token), {status: 'ready', artifacts: [{kind: 'relation', name: 'item_ids', sql: emission.select + '\n    `id` AS `id`\nFROM `fixture`.`items`'}]});
     const refused = await previewSql(python(), pythonArguments(), single, 'postgres', token);
     assert.equal(refused.status, 'refused');
     assert.match(refused.status === 'refused' ? refused.message : '', /^PIE-B1000: PostgreSQL SQL emission is not implemented/);
@@ -200,7 +201,7 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
     const items = postgres.status === 'ready' ? postgres.items : [];
     assert.deepEqual(items.map(entry => [entry.kind, entry.name, entry.status]), [['table', 'active_items', 'VERIFIED'], ['query', 'small_items', 'BLOCKED']]);
     assert.equal(items[0].text, 'SELECT "s0"."item_id" AS "id", "s0"."item_label" AS "label" FROM "fixture"."items" AS "s0"');
-    assert.match(items[1].text, /^query small_items in models\/pg\.pietto, PostgreSQL\npietto\.sql-emission\.v1 BLOCKED\nblocker PIE-B1004 MISSING_EVIDENCE: identifier_case_declaration_missing\n {2}hint: /);
+    assert.match(items[1].text, /^query small_items in models\/pg\.pietto, PostgreSQL\npietto\.sql-emission\.v1 BLOCKED\nblocker PIE-B1004 MISSING_EVIDENCE: identifier_case_(?:declaration|premise)_missing\n {2}hint: /);
     // Below its heading line, each report is what `--format=text` writes to stderr, read with LF
     // line ends: Python's text mode ends them with CRLF on Windows.
     const stderr = (asked: ProjectRequest) => new Promise<string>(resolve => execFile(python(),
@@ -209,14 +210,26 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
       .map(report => report.slice(report.indexOf('\n') + 1)).join('');
     assert.equal(bodies(postgres), await stderr(request));
     assert.deepEqual(await previewProjectSql(python(), pythonArguments(), {root: project, module: 'models/my things.pietto', dialect: 'mysql', contract: 'contracts/my.json'}, token),
-      {status: 'ready', items: [{kind: 'table', name: 'all_things', status: 'VERIFIED', text: 'SELECT `s0`.`thing_id` AS `id`, `s0`.`thing_label` AS `label` FROM `fixture`.`things` AS `s0`'}]});
+      {status: 'ready', items: [{kind: 'table', name: 'all_things', status: 'VERIFIED', text: emission.select + ' `s0`.`thing_id` AS `id`, `s0`.`thing_label` AS `label` FROM `fixture`.`things` AS `s0`'}]});
     const conflict = await previewProjectSql(python(), pythonArguments(), {...request, dialect: 'mysql'}, token);
-    assert.deepEqual(conflict.status === 'ready' && conflict.items.map(entry => entry.status), ['INPUT_REJECTED', 'INPUT_REJECTED']);
-    assert.equal(bodies(conflict), await stderr({...request, dialect: 'mysql'}));
+    // From 0.2.9 the contract is checked once before selection. A rejection belongs to
+    // the whole batch. Compare the complete message, including the CLI's suggested fix.
+    const refusedText = async (asked: ProjectRequest, result: ProjectPreviewResult) => {
+      assert.equal(result.status, 'refused');
+      const text = result.status === 'refused' ? result.message : '';
+      assert.equal(await stderr(asked), `pietto.sql-emission.v1 INPUT_REJECTED\n${text}\n`);
+      return text;
+    };
+    if (emission.from029) {
+      assert.match(await refusedText({...request, dialect: 'mysql'}, conflict),
+        /^error emission_contract_schema: .*postgres.*mysql.*\(path: target\/family\)$/);
+    } else {
+      assert.deepEqual(conflict.status === 'ready' && conflict.items.map(entry => entry.status), ['INPUT_REJECTED', 'INPUT_REJECTED']);
+      assert.equal(bodies(conflict), await stderr({...request, dialect: 'mysql'}));
+    }
     const missing = {...request, contract: 'contracts/none.json'};
-    assert.deepEqual(await previewProjectSql(python(), pythonArguments(), missing, token),
-      {status: 'refused', message: 'error emission_contract_read: Emission contract file could not be opened inside the project root. (path: contracts/none.json)'});
-    assert.equal(await stderr(missing), 'pietto.sql-emission.v1 INPUT_REJECTED\nerror emission_contract_read: Emission contract file could not be opened inside the project root. (path: contracts/none.json)\n');
+    assert.match(await refusedText(missing, await previewProjectSql(python(), pythonArguments(), missing, token)),
+      /^error emission_contract_read: .+ \(path: contracts\/none\.json\)$/);
     // 0.2.6 dropped "public". Keep the installed CLI's message verbatim.
     const absent = {...request, module: 'models/none.pietto'};
     const rejected = await previewProjectSql(python(), pythonArguments(), absent, token);

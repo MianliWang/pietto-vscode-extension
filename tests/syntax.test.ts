@@ -357,3 +357,100 @@ test('editing configuration follows the colon and indentation grammar', () => {
   for (const text of ['order_id', '_x1', '10_000', '1.5']) assert.equal(word.test(text), true, text);
   for (const text of ['a.b', '"x"', '1_']) assert.equal(word.test(text), false, text);
 });
+
+test('models, checks and totals distinguish names from contextual words', async () => {
+  const source = [
+    'from "models.pietto" import model customer, constant cutoff as limit',
+    'model orders:',
+    '    customer = accounts on accounts.id == customer_id',
+    '    on = sum(amount)',
+    '    share = amount / total(amount, by customer.region)',
+    'check nonnegative:',
+    '    from orders',
+    '    ensure amount >= 0',
+    'query recent:',
+    '    from orders',
+    '    select model, orders.by, first(id, order by id)',
+    '    order by created desc nulls first, id nulls last',
+  ].join('\n');
+  for (const [line, word] of [[0, 'model customer'], [0, 'constant'], [1, 'model'], [2, 'on '], [4, 'by '], [5, 'check'],
+    [7, 'ensure'], [11, 'desc'], [11, 'nulls'], [11, 'first'], [11, 'last']] as const) {
+    assert.ok(isKeyword(await scopesIn(source, line, word)), word);
+  }
+  for (const [line, word] of [[0, 'limit'], [3, 'on'], [10, 'model'], [10, 'by,'], [10, 'first']] as const) {
+    assert.ok(!isKeyword(await scopesIn(source, line, word)), word);
+  }
+});
+
+test('ensure starts a check clause but remains a field inside predicates and sort keys', async () => {
+  const source = [
+    'check valid:',
+    '  from t',
+    '  where:',
+    '    ensure > 0',
+    '  ensure ensure < 10',
+    'query q:',
+    '    from t',
+    '    where:',
+    '        ensure > 0',
+    '    select ensure',
+    '    order by:',
+    '        ensure desc nulls first',
+  ].join('\n');
+  assert.ok(isKeyword(await scopesIn(source, 4, 'ensure')));
+  assert.ok(!isKeyword(await scopesIn(source, 4, 'ensure', 1)));
+  for (const line of [3, 8, 9, 11]) assert.ok(!isKeyword(await scopesIn(source, line, 'ensure')), `line ${line}`);
+  assert.ok(isKeyword(await scopesIn(source, 11, 'desc')));
+});
+
+test('by introduces total keys only where it does not already form an expression', async () => {
+  for (const arg of ['by - 1', 'by + 1', 'by (x)', 'by is None', 'by in (1, 2)', 'by not like "A"', 'by if flag else n']) {
+    for (const name of ['f', 'total']) {
+      const line = `    select result = ${name}(x, ${arg})`;
+      assert.ok(!isKeyword(await scopesIn('query q:\n    from t\n' + line, 2, 'by')), line);
+    }
+  }
+  const source = [
+    'query q:', '    from t', '    select:',
+    '        x = total(m, by desc)',
+    '        y = total(m,',
+    '                  by t.k)',
+    '        z = total(sum(m), by asc, k)',
+    '    order by x, by desc nulls last',
+  ].join('\n');
+  assert.ok(isKeyword(await scopesIn(source, 3, 'by')));
+  assert.ok(!isKeyword(await scopesIn(source, 3, 'desc')));
+  assert.ok(isKeyword(await scopesIn(source, 5, 'by')));
+  assert.ok(isKeyword(await scopesIn(source, 6, 'by')));
+  assert.ok(!isKeyword(await scopesIn(source, 6, 'asc')));
+  assert.ok(!isKeyword(await scopesIn(source, 7, 'by desc')));
+  assert.ok(isKeyword(await scopesIn(source, 7, 'desc')));
+});
+
+test('a column named by before a direction in an ordered call stays a name', async () => {
+  for (const call of ['first(x, order by id, by desc)', 'row_number() window(order by id, by desc)',
+    'sum(x) window(order by id, by desc rows current row)']) {
+    const source = `query q:\n    from t\n    select result = ${call}`;
+    assert.ok(!isKeyword(await scopesIn(source, 2, 'by desc')), call);
+    assert.ok(isKeyword(await scopesIn(source, 2, 'desc')), call);
+  }
+});
+
+test('grouping constructors are keywords only in group by items', async () => {
+  const query = [
+    'query totals:',
+    '    from orders',
+    '    group by:',
+    '        cube(a, b), rollup(c, d)',
+    '        grouping sets((a), ())',
+    '    select cube(a), rollup(a), grouping(a), orders.sets',
+  ].join('\n');
+  for (const [line, word] of [[3, 'cube'], [3, 'rollup'], [4, 'grouping'], [4, 'sets']] as const) {
+    assert.ok(isKeyword(await scopesIn(query, line, word)), word);
+    assert.ok(!isKeyword(await scopesIn(query, 5, word)), word);
+  }
+  assert.ok((await scopesIn(query, 5, 'grouping')).includes('support.function.builtin.pietto'));
+  assert.ok((await scopesOf('    stamp: Instant', 'Instant')).includes('support.type.builtin.pietto'));
+  assert.ok((await scopesOf('    length: Duration', 'Duration')).includes('support.type.builtin.pietto'));
+  assert.ok((await scopesOf('    age = days(3)', 'days')).includes('support.function.builtin.pietto'));
+});

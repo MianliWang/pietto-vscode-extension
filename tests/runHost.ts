@@ -1,13 +1,14 @@
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {runTests} from '@vscode/test-electron';
-import {editor, python, pythonArguments, quietEditor, root} from './editor';
+import {editor, emissionFixture, python, pythonArguments, quietEditor, root} from './editor';
 
 // The emission contract of the emit project: the README example's PostgreSQL contract for
 // the source items of models/items.pietto.
+const emission = emissionFixture();
 const contract = {
   format: 'pietto.emission-contract.v1',
-  target: {family: 'postgres', release: '18.6'},
+  target: {family: 'postgres', release: emission.postgres},
   sources: [{
     selector: {module: 'models/items.pietto', kind: 'source', name: 'items'},
     relation: {namespace: 'fixture', name: 'items'},
@@ -70,7 +71,7 @@ async function main() {
     extensionDevelopmentPath: installed ? driver : root,
     extensionTestsPath: path.join(root, 'out', 'tests', 'host', 'index.js'),
     launchArgs: [workspace, `--user-data-dir=${profile}`, `--extensions-dir=${extensions}`, '--disable-gpu', ...(installed ? [] : ['--disable-extensions'])],
-    extensionTestsEnv: {PIETTO_HOST_ROOT: root, PIETTO_HOST_WORKSPACE: workspace, PIETTO_HOST_INSTALLED_PATH: installed ? process.env.PIETTO_HOST_INSTALLED_PATH : undefined,
+    extensionTestsEnv: {PIETTO_EMISSION: JSON.stringify(emission), PIETTO_HOST_ROOT: root, PIETTO_HOST_WORKSPACE: workspace, PIETTO_HOST_INSTALLED_PATH: installed ? process.env.PIETTO_HOST_INSTALLED_PATH : undefined,
       PIETTO_TEST_OLD_PYTHON: process.env.PIETTO_TEST_OLD_PYTHON},
   });
 }

@@ -22,6 +22,6 @@ query joined:
         account_id = accounts.id
         event_id = event.id
         bound_key = key
-        ranked = row_number() window(order by event.id)
+        ranked = row_number() window(order by event.id, accounts.id)
     qualify:
         ranked <= 3

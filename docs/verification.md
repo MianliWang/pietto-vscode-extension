@@ -1,5 +1,20 @@
 # Verification
 
+## Pietto 0.2.9 language sync
+
+The [Pietto 0.2.9 source](https://github.com/MianliWang/pietto/commit/478cdfa64b4dcbf9829940233e38f4fc3b5cf2ee)
+and its Linux CPython 3.13 wheel supplied the parser and vocabulary.
+The Rust parser and the ANTLR oracle agreed on 146 distinct example and
+documentation blocks. The grammar tests cover model declarations, grouping
+sets and the use of `by` and `ensure` as names in nested expressions.
+
+On Linux with Node.js 22.24.0, the TypeScript build and ESLint passed. All
+62 Node tests passed with each released wheel from 0.1.10 through 0.1.12
+and 0.2.0 through 0.2.9. VS Code 1.151.1 passed all 35 extension host
+checks, including recovery from the pre-LSP 0.1.9 wheel, and the restricted
+workspace check. The [workflow](../.github/workflows/ci.yml) runs the
+Windows host checks with 0.2.9. The extension version stays at 0.4.0.
+
 ## Pietto 0.2.7 language sync
 
 The language fixtures use the [Pietto 0.2.7 source](https://github.com/MianliWang/pietto/commit/0b11f5c31661cf941358ae4f88b17d8423a47664)
