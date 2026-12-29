@@ -1,7 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-29)
 
+Install Pietto 0.2.9 for the model catalog, request previews and the latest
+snippets. The published 0.2.9 wheel does not include index advice, signature
+help, inlay hints, semantic tokens or rename. Those features require a
+compiler or language server that advertises them.
+
+- Preview SQLite files and both SQLite and DuckDB projects. Target diagnostics
+  use the same dialect rules.
+- Browse models, paths, dimensions, measures and grain from the Pietto 0.2.9
+  catalog. Click a model or member to navigate to its declaration.
+- Show scope, version, dialect and server state in the status bar. Watch
+  external source changes and preserve unsaved edits on restart. A config
+  edit while the language server restarts invalidates a pending project
+  preview.
+- Complete and check `pietto.toml` locally. Preview and target diagnostics use
+  the selected root's contract for the dialect unless explicitly overridden.
+- Add `check`, `rollup`, `cube`, `grouping sets` and model `path` snippets.
+  Project constants are available from Pietto 0.2.8.
+- Complete and validate model requests and emission contracts with local JSON schemas.
+- Preview saved model requests with a separate report of `additive` and
+  `overlap_keys` for each measure read. Inspect verified SQL for columns,
+  ordering and grain. Show index candidates, conditions and counterexamples
+  with a compiler that offers `--index-advice`.
+- Review change statements and warnings, check SQL and the effects of
+  `migrate --since` without executing statements or writing migrations.
+- Offer workspace `.venv` interpreters and the active Python extension's
+  selection for confirmation. A trusted CLI can be selected directly in
+  User or Remote settings with `pietto.executablePath`.
+- Use signature help, inlay hints, rename and semantic tokens when the
+  server offers them. Show missing providers in the status tooltip.
+- Keep the SQL of queries and checks in the same module. Show the violation count and
+  violating rows separately. Recognize schema 4 relation columns from Pietto 0.2.5.
 - Highlight change blocks and recursive relations. Type `change` for a
   create and insert example or `recursive` for distinct or bounded walks.
   These snippets need Pietto 0.2.7.
@@ -10,7 +41,6 @@
   measures with Pietto 0.2.9.
 - Refresh the grammar fixtures from the compiler vocabulary and parser
   oracle. Exercise the released wheels through 0.2.9 in CI.
-
 - **Pietto: Preview Project SQL (Module)** leaves the location out of the
   report line of a diagnostic without a source path, as pietto 0.2.1 and later
   leave it out of their own `--format text` output:

@@ -50,6 +50,8 @@ const perCustomer = (item: string) => file(ORDER, ORDERS,
   `query q:\n    from orders\n    group by customer_id\n    select:\n        customer_id\n        ${item}`);
 const perShop = (item: string) => file(SALE, SALES,
   `query q:\n    from sales\n    group by shop_id\n    select:\n        shop_id\n        ${item}`);
+const groupSales = (item: string) => file(SALE, SALES,
+  `query grouped:\n    from sales\n    group by ${item}\n    select plant, pot, sales_count = count()`);
 
 // Each single-file snippet inside the smallest file that checks it.
 const singleFile: Record<string, (snippet: string) => string> = {
@@ -59,6 +61,10 @@ const singleFile: Record<string, (snippet: string) => string> = {
   Constant: snippet => file(snippet),
   Source: snippet => file('shape Order:\n    id: Int', snippet),
   Query: snippet => file(ORDER, ORDERS, snippet),
+  'Check block': snippet => file(ORDER, ORDERS, snippet),
+  Rollup: groupSales,
+  Cube: groupSales,
+  'Grouping sets': groupSales,
   'Change block': snippet => file(snippet),
   'Recursive query': snippet => file(snippet),
   'Bounded recursive query': snippet => file(snippet),
@@ -84,6 +90,8 @@ const singleFile: Record<string, (snippet: string) => string> = {
 // the smallest project that checks it.
 const projectModule: Record<string, (snippet: string) => string> = {
   Model: snippet => file(ORDER, ORDERS, snippet),
+  'Model path': snippet => file(ORDER, `${CUSTOMER}\n    customer_key = unique(id)`, ORDERS, CUSTOMERS,
+    expand(snippets.Relationship.body), `model orders:\n${indent(snippet)}`),
   'Query parameter': snippet => file(ORDER, ORDERS, snippet),
   'Collect query': snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS, snippet),
   Unnest: snippet => file(CUSTOMER, ORDER, CUSTOMERS, ORDERS, expand(snippets['Collect query'].body),
@@ -137,10 +145,13 @@ test('expanded snippets pass the real Pietto check and are already formatted', (
     const version = pietto('--version');
     assert.equal(version.status, 0, version.output);
     const legacy = /\b0\.(?:1\.\d+|2\.[0-6])\b/.test(version.output);
+    const beforeChecks = /\b0\.(?:1\.\d+|2\.[0-7])\b/.test(version.output);
+    const beforeModels = /\b0\.(?:1\.\d+|2\.[0-8])\b/.test(version.output);
     for (const [name, wrap] of Object.entries(singleFile)) {
       const target = path.join(directory, `${name.replace(/\W+/g, '_')}.pietto`);
       writeFileSync(target, wrap(expand(snippets[name].body)));
-      if (legacy && ['Change block', 'Recursive query', 'Bounded recursive query'].includes(name)) {
+      if ((legacy && ['Change block', 'Recursive query', 'Bounded recursive query'].includes(name)) ||
+          (beforeChecks && name === 'Check block') || (beforeModels && wrap === groupSales)) {
         const check = pietto('check', '--check-mode', 'strict', target);
         assert.equal(check.status, 1, check.output);
         assert.match(check.output, /PIE-/);
@@ -151,13 +162,17 @@ test('expanded snippets pass the real Pietto check and are already formatted', (
     for (const [name, wrap] of Object.entries(projectModule)) {
       const folder = path.join(directory, name.replace(/\W+/g, '_'));
       const paths = project(folder, { 'a.pietto': wrap(expand(snippets[name].body)) });
-      if (name === 'Model' && /\b0\.(?:1\.\d+|2\.[0-8])\b/.test(version.output)) {
+      if (beforeModels && (name === 'Model' || name === 'Model path')) {
         const check = pietto('check', '--project', folder);
         assert.equal(check.status, 1, check.output);
         assert.match(check.output, /PIE-P/, check.output);
       } else {
         assertClean(paths, ['--project', folder]);
       }
+    }
+    if (!beforeChecks) {
+      const folder = path.join(directory, 'ProjectConstant');
+      assertClean(project(folder, { 'constant.pietto': expand(snippets.Constant.body) + '\n' }), ['--project', folder]);
     }
     const pair = path.join(directory, 'Export_Import');
     assertClean(project(pair, {

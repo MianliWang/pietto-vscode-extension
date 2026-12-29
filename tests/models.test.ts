@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {explainArguments} from '../src/launch';
-import {parseColumns, relationColumns} from '../src/models';
+import {parseCatalog, parseColumns, relationColumns} from '../src/models';
 import {python, pythonArguments, root} from './editor';
 import {fixture} from './runHost';
 
@@ -15,6 +15,50 @@ const relation = (kind: string, name: string, items: unknown[], module = 'models
 const warning = {code: 'PIE-S2385', location: null, message: 'untyped None', related_locations: [], severity: 'warning', suggestion: null};
 const cannot = (reason: string) => [{label: `The extension cannot read the column view of this Pietto: ${reason}.`}];
 const token = {onCancellationRequested: () => ({dispose() {}})};
+
+test('describe keeps members in declaration order with precise locations, key proofs and grain', () => {
+  const module = 'sales.pietto';
+  const location = (line: number, column: number, size: number) => ({path: module, line, column, end_line: line, end_column: column + size});
+  const relation = {module, kind: 'source', name: 'orders'};
+  const key = {name: 'order_key', fields: ['id']};
+  const model = {
+    module, name: 'orders', relation, exported: true, location: location(2, 7, 6),
+    keys: [{...key, strict: true}], fields: [{name: 'id', type: 'Int', nullable: false}],
+    members: [
+      {kind: 'path', name: 'lines', target: {...relation, name: 'lines'}, cardinality: 'many', proof: null, reverse: 'one', reverse_proof: key, location: location(3, 5, 5)},
+      {kind: 'dimension', name: 'city', type: 'Text', nullable: true, expression: 'customer.city', location: location(4, 5, 4)},
+      {kind: 'measure', name: 'total', type: 'Int', nullable: false, expression: 'sum(qty)', grain: {relation, key}, references: [], location: location(5, 5, 5)},
+      {kind: 'measure', name: 'ratio', type: null, nullable: null, expression: 'lines.count / total', grain: null, location: location(6, 5, 5),
+        references: [{module, model: 'lines', name: 'count', path: ['lines']}, {module, model: 'orders', name: 'total', path: []}]},
+    ],
+  };
+  const catalog = (models: unknown[]) => JSON.stringify({format: 'pietto.catalog.v1', status: 'ok', models, diagnostics: [], cli_errors: []});
+  const [tree] = parseCatalog(catalog([model]), 0);
+  assert.equal(tree.label, 'model orders');
+  assert.deepEqual(tree.declaration, {path: module, name: 'orders', location: {line: 2, column: 7, endLine: 2, endColumn: 13}});
+  const [lines, city, total, ratio, keys, fields] = tree.children!;
+  assert.equal(lines.description, 'many → lines in sales.pietto');
+  assert.match(lines.children![0].label, /at most one by order_key\(id\)/);
+  assert.equal(city.label, 'dimension city: Text | None');
+  assert.equal(total.label, 'measure total: Int');
+  assert.equal(total.declaration?.location.line, 5);
+  assert.deepEqual(total.children![1], {label: 'Grain: orders in sales.pietto', description: 'order_key(id)'});
+  assert.deepEqual(ratio.children!.slice(1).map(node => node.label), ['Multiple grains', 'Reads lines.count', 'Reads total']);
+  assert.equal(keys.children![0].description, 'strict');
+  assert.equal(fields.children![0].label, 'id: Int');
+  for (const change of [
+    {module: '../sales.pietto', location: {...model.location, path: '../sales.pietto'}},
+    {location: {...model.location, path: 'other.pietto'}}, {location: location(2, 7, 5)},
+    {members: [{...model.members[0], cardinality: 'one'}]}, {members: [{...model.members[1], kind: 'unknown'}]},
+  ]) {
+    const nodes = parseCatalog(catalog([model, {...model, ...change}]), 0);
+    assert.equal(nodes.length, 1);
+    assert.match(nodes[0].label, /Cannot read/);
+    assert.equal(nodes[0].declaration, undefined);
+  }
+  assert.deepEqual(parseCatalog(catalog([]), 0), []);
+  assert.match(parseCatalog(catalog([model]), 1)[0].label, /Cannot read/);
+});
 
 test('the Models view lists the relations in document order, each column as name: Type with its nullability', () => {
   const stdout = columns({diagnostics: [warning], added: true, relations: [
@@ -56,9 +100,9 @@ test('a failed project shows its CLI errors and how many diagnostics Problems ha
     {label: 'project error: project_root: Project root is missing.'}, {label: 'project error: project_resource: Project relation columns are unavailable.'}]);
 });
 
-test('pietto.project-explain.v1 is a schema_version 4 project on success and its errors on failure', () => {
+test('a legacy explanation without columns suggests a compatible compiler and retains project errors', () => {
   const explain = (fields: Record<string, unknown>) => JSON.stringify({format: 'pietto.project-explain.v1', ok: true, diagnostics: [], payload: {}, ...fields});
-  assert.deepEqual(parseColumns(explain({}), 0), [{label: 'This is a schema_version 4 project; Pietto lists relation columns only for schema_version 2.'}]);
+  assert.deepEqual(parseColumns(explain({}), 0), [{label: 'This Pietto returned a project explanation without relation columns. Schema 4 columns need Pietto 0.2.5 or later.'}]);
   const location = {path: {kind: 'project_relative', value: 'pietto.toml'}, line: null, column: null, end_line: null, end_column: null};
   assert.deepEqual(parseColumns(explain({ok: false, payload: null, diagnostics: [
     {code: 'config_parse', severity: 'error', message: 'Project configuration TOML is invalid.', location, suggestion: null},

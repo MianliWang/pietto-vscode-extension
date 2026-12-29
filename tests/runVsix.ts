@@ -31,7 +31,7 @@ async function main() {
   if (!directory) throw new Error(`Installed extension directory ${identity} was not found.`);
   const extensionPath = path.join(extensions, directory);
   const smoke = spawnSync(process.execPath, [path.join(root, 'out', 'tests', 'runHost.js')], {stdio: 'inherit', windowsHide: true, shell: false,
-    env: {...process.env, PIETTO_HOST_INSTALLED: '1', PIETTO_HOST_INSTALLED_PATH: extensionPath, PIETTO_HOST_USER_DATA: userData, PIETTO_HOST_EXTENSIONS: extensions}});
+    env: {...process.env, PIETTO_HOST_INSTALLED: '1', PIETTO_HOST_INSTALLED_PATH: extensionPath, PIETTO_HOST_EXTENSIONS: extensions}});
   process.exitCode = smoke.status ?? 1;
 }
 

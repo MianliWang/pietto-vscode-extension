@@ -2,12 +2,10 @@
 
 # Pietto for VS Code
 
-Highlighting, snippets and folding for `.pietto` files, and Problems
-diagnostics from the Pietto language server, `pietto lsp`. With pietto 0.1.11
-the server also gives hover, go to definition, symbols, import links,
-formatting and completion. The extension starts `pietto lsp` from a Python
-environment that you choose. It never installs anything, runs queries, or
-connects to a database.
+Write `.pietto` files, navigate a project and review its compiled SQL.
+Highlighting, snippets, folding and the bundled JSON schemas work offline.
+The extension uses the selected installation of `pietto` for diagnostics
+and compiler results. It never installs Pietto, runs SQL or connects to a database.
 
 ## Install Pietto
 
@@ -16,10 +14,12 @@ That is the minimum, and it gives diagnostics. The
 [editor features](#editor-features-pietto-0111) (hover, go to definition,
 symbols, import links, formatting and completion) need **pietto 0.1.11**.
 Use **pietto 0.2.7** or later for the `change` and `recursive` snippets.
-Older compilers report errors for these forms. Review `change` SQL with
-`pietto emit-change`. The extension never applies it.
+Older compilers report errors for these forms. Use **Pietto: Preview Change
+SQL** to review a change without applying it.
 
-Use **pietto 0.2.9** or later for the `model` snippet. In an explicit-module
+Pietto 0.2.8 adds `check` blocks and project constants. Use **pietto 0.2.9**
+or later for `rollup`, `cube`, `grouping sets` and the `model` and `path`
+snippets. In an explicit-module
 project, start with a relation that has a unique key. Type `model`, select its
 name and choose the column to sum. Try the [orders and lines example](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/models.md).
 Highlighting also recognizes checks, grouping sets and explicit null ordering.
@@ -44,18 +44,40 @@ py -3.13 -m venv $HOME\.venvs\pietto
 
 ## Install the extension
 
-Install **Pietto** (`MianliWang.pietto-vscode-extension`) from the Visual
-Studio Marketplace. To run a local build instead, build the VSIX (see
-[Develop and verify](#develop-and-verify)) and install
-`artifacts/pietto-vscode-extension-0.4.0.vsix` with **Extensions: Install from
-VSIX…**.
+In VS Code, open **Extensions** and search for
+[Pietto](https://marketplace.visualstudio.com/items?itemName=MianliWang.pietto-vscode-extension)
+by **MianliWang**. You can also run the following command.
+
+```bash
+code --install-extension MianliWang.pietto-vscode-extension
+```
+
+With extension 0.5.0 and the published Pietto 0.2.9 wheel you can browse
+models, preview requests and review SQL for all four project targets.
+Index advice and the [optional editor features](#optional-editor-features)
+require a newer compiler or language server. Hover over the Pietto status
+item to check which providers are available.
+
+For an offline install, use **Extensions: Install from VSIX…** with
+`pietto-vscode-extension-0.5.0.vsix`. See [Develop and verify](#develop-and-verify)
+to build it locally.
 
 ## Select the interpreter
 
-Run **Pietto: Select Python Interpreter** and enter the absolute path of that
-environment's Python, for example `/home/ada/.venvs/pietto/bin/python`. It is
-stored in the workspace settings as `pietto.pythonPath`; in a window without a
-folder it lasts for the session.
+The Pietto status bar item shows the server version when available, the
+selected root or single-file scope, the SQL dialect and the server state.
+Click it to change the interpreter, select a root, choose a dialect or
+restart the server. Hover to see the full root and which editor features
+the server does not provide. A selected root can still exclude the current
+file through its `[sources]` rules.
+
+Run **Pietto: Select Python Interpreter**. You can enter an absolute path
+such as `/home/ada/.venvs/pietto/bin/python`. With no launcher arguments,
+the picker also suggests existing workspace `.venv` interpreters and the
+selection of an already active Python extension when available. Check the
+full path before confirming **Use Interpreter**. The choice is stored as
+`pietto.pythonPath` in the workspace. In a window without a folder it lasts
+for the session.
 
 The extension then runs, without a shell:
 
@@ -79,6 +101,16 @@ and the next restart replaces it. A server that stops after a good start is
 restarted at most four times in three minutes. The server's own output is in
 **Output › Pietto**.
 
+### Use a CLI directly
+
+If you already have a trusted Pietto executable with `lsp`, set
+`pietto.executablePath` to its absolute path in User or Remote settings.
+Every command then runs that executable with Pietto arguments, including
+`lsp --help` and `lsp`. Workspace values for this setting are ignored.
+The executable is responsible for its own environment. Python's `-I`,
+`pietto.pythonPath`, `pietto.pythonArguments` and Windows-to-WSL path mapping
+do not apply. Clear the setting to use Python again.
+
 ## Select the project root
 
 Pietto never guesses a project root. Run **Pietto: Select Explicit Project
@@ -95,12 +127,18 @@ several roots by editing the setting. **Pietto: Use Single File Mode** sets the
 list to `[]`, so that every open file is checked on its own, as
 `pietto check FILE` does. Changing the roots restarts the server.
 
-The server checks a root again when a Pietto file inside it is opened, edited
-or closed. A `pietto.toml` created, changed or deleted inside a selected root,
-in the editor or outside it, restarts the server half a second after the last
-such change. Modules changed outside the editor (for example by
-`git checkout`) are not watched: run **Pietto: Restart Language Server** after
-such a change.
+The server checks a root when a Pietto file inside it is opened, edited or
+closed. The extension watches selected roots for changes to `pietto.toml`,
+`pietto-package.toml` and `.pietto` files, including changes made by
+`git checkout`. Open buffers synchronize through the language client.
+Changes to unopened modules and configuration files restart the client
+after half a second of quiet. The client resends unsaved buffers. If your
+file watcher excludes a directory, run **Pietto: Restart Language Server**.
+
+With `pietto.toml` at the workspace root or after opening a Pietto file,
+use completion in `pietto.toml` for common
+tables and keys. Configuration warnings follow edits to the buffer.
+Pietto remains responsible for checking the saved project and its packages.
 
 Open [examples/project](examples/project), select it as the root, and open
 `models/emails.pietto`: it imports from `models/facade.pietto`, which re-exports
@@ -110,7 +148,7 @@ relative to the project root, such as `"models/users.pietto"`.
 ## Diagnostics
 
 The Problems panel shows what `pietto check` reports, as the server contract
-([Pietto docs/editor-lsp.md](https://github.com/MianliWang/pietto/blob/v0.1.11/docs/editor-lsp.md))
+([Pietto editor guide](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/editor-lsp.md))
 describes:
 
 - Every module that a project root selects is checked, open or not, and gets
@@ -146,7 +184,7 @@ Run one Pietto diagnostics source per file; if another tool already runs
 
 ## Editor features (pietto 0.1.11)
 
-Each feature below needs **pietto 0.1.11** or later. The extension turns on
+The following basic providers need **pietto 0.1.11** or later. The extension turns on
 whatever the server announces when it starts, without looking at its version.
 pietto 0.1.10 announces diagnostics only, so with it these features are absent
 and nothing reports an error. Later servers extend the same providers.
@@ -180,6 +218,26 @@ During an edit the server can retain the last good facts for hover
 and navigation. Save the project and check it again before relying on
 a result. Formatting uses the editor's text.
 
+### Optional editor features
+
+The **published 0.2.9 wheel** lacks the four providers below. A server
+build that advertises them enables them automatically. Hover over the
+status bar item to see which ones are missing.
+
+- Type `round(`, `quantile(` or a call to a `def` or `relationship` for
+  **Signature Help**. Nested commas stay in their own argument list.
+- Enable **Editor › Inlay Hints** to see inferred types beside `let`
+  names, selected outputs and model members. A `non-additive` marker
+  depends on the grouping of that particular read.
+- With semantic highlighting enabled, themes can distinguish model
+  measures, dimensions, paths, constants and unresolved names.
+- Use **Rename Symbol** on a local `let`, field, named output or table.
+  The server checks the proposed edits together and may decline a rename,
+  for example with incomplete bindings, collisions or package dependencies.
+  Review implicit output names and external consumers such as contracts and
+  request JSON. The server changes no database object. If the client cannot
+  confirm edits to closed files, open all affected modules first.
+
 ### Format on save
 
 The extension does not format on save by default, so no file is rewritten
@@ -201,7 +259,7 @@ files that were formatted before.
 ## Preview SQL
 
 The preview commands open SQL that Pietto emits in a read-only editor. They
-run the public `pietto emit-sql` command through the selected interpreter and
+run the public `pietto emit-sql` command through the selected installation and
 read only files saved on disk, so they refuse an unsaved buffer. They never
 save or write a source file, execute SQL or connect to a database. A result
 that goes stale while Pietto runs (the file changes or closes, for a project
@@ -211,7 +269,8 @@ changes, or another preview starts) opens nothing.
 - **Pietto: Preview SQL (Single File)** runs
   `pietto emit-sql FILE --dialect DIALECT --format json` for the active saved
   `.pietto` file, where `DIALECT` is the `pietto.sqlDialect` setting:
-  `postgres` (the default) or `mysql`. If the file emits several artifacts, it
+  `postgres` (the default), `mysql` or `sqlite`. For `duckdb`, use project
+  preview with the DuckDB contract. If the file emits several artifacts, it
   asks which one to open, in compiler order. A refusal shows Pietto's
   diagnostics and opens no SQL document. It selects no project root.
 - **Pietto: Preview PostgreSQL SQL (Single File)** is the same command with
@@ -225,10 +284,25 @@ changes, or another preview starts) opens nothing.
   ```
 
   `MODULE` is the file's path relative to the root, with `/` separators.
-  `CONTRACT` is the `pietto.emissionContract` setting, the project's
-  [emission contract](https://github.com/MianliWang/pietto/blob/v0.1.10/docs/project-package.md#project-sql-emission):
-  a path relative to the root, such as `contract.json`, whose target family
-  is the dialect. Every file of the root must be saved. The command lists the
+  For `CONTRACT` the extension reads the selected dialect's
+  [emission contract](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/project-package.md#project-sql-emission)
+  from the saved `pietto.toml` of that root. For example, add this to a
+  schema 2 or 4 project to switch between two contracts with the status bar.
+
+  ```toml
+  [contract.postgres]
+  emission_contract = "contracts/postgres.json"
+
+  [contract.sqlite]
+  emission_contract = "contracts/sqlite.json"
+  ```
+
+  A nonempty `pietto.emissionContract` overrides that selection for every
+  dialect in its scope. The command argument takes precedence over both.
+  Use a project-relative file path with `/` separators. Missing contracts
+  never fall back to another dialect or to a snapshot.
+
+  Every file of the root must be saved. The command lists the
   batch items in project order with their status, or opens a single item
   directly. A `VERIFIED` item opens its exact SQL. A `BLOCKED` or
   `INPUT_REJECTED` item opens a plain-text report with the same lines as
@@ -251,19 +325,78 @@ settings are per resource, so each workspace folder can have its own:
 }
 ```
 
+### Review a model request, check, change or migration
+
+Open the saved file and run the command from the Command Palette. For a
+project, select its root and save the other files under it first. Model
+requests and index advice always need a project. Project requests, checks
+and advice use the same contract selection as **Preview Project SQL**.
+
+| Pietto command | What to open | What to look for |
+| --- | --- | --- |
+| **Preview Model Request SQL** | A `pietto.request.v1` JSON file in the project | Exact SQL and a separate report. For each output, check `additive` and `overlap_keys` before summing rows. |
+| **Inspect SQL Preview** | A verified project SQL preview with compiler metadata | The available output types, nullability, ordering expressions, measure branches, grain and totals. The SQL stays unchanged. |
+| **Preview Check SQL** | A query, table or named check | Select a premise or rule. The violation count and the rows that violate it are separate choices when both exist. |
+| **Preview Change SQL** | A `change` declaration | A read-only text report with statement SQL, unverified objects and warnings about data removal or a predicate that could match every row. |
+| **Review Changes Since Release** | A Pietto file | Enter the release you wrote the code for, such as `0.2.8`. `migrate --since … --list` reviews the selected project or the single file without rewriting it. |
+| **Preview Index Advice** | A project query or table for PostgreSQL or MySQL | The compiler's ordered index keys, assumptions, counterexamples and plan reason. Requires a CLI with `emit-sql --index-advice`, which the published 0.2.9 wheel lacks. |
+
+To try a complete example with Pietto 0.2.9, open
+[examples/models](https://github.com/MianliWang/pietto/tree/v0.2.9/examples/models)
+from a local checkout. Select that folder as the explicit root, choose
+PostgreSQL and set `pietto.emissionContract` to `contract.json` for that
+folder. Open `models.pietto` to browse the tree, then `request.json` and
+run **Pietto: Preview Model Request SQL**. Try **Preview Project SQL
+(Module)** on `main.pietto` and inspect `by_ship_mode`. Clear the setting
+before switching to a project's per-dialect TOML configuration.
+
+Consider order revenue grouped by shipping mode. If an order used two modes,
+`additive: false` with
+`overlap_keys: ["mode"]` warns that summing across modes can count that
+order twice. Read the total at its own grain. **Inspect SQL Preview**
+reopens the report for the selected SQL document.
+
+The request command passes the saved UTF-8 bytes to `--request=-` on
+standard input. Keep it under the selected root, at most 1 MiB, without a
+BOM or symbolic links. For keybindings, use `pietto.previewRequestSql`,
+`pietto.previewCheckSql`, `pietto.previewChangeSql`,
+`pietto.previewIndexAdvice` or `pietto.inspectSqlPreview`. For checks,
+changes and advice you can pass a `name` argument. To list migration
+effects, use `pietto.previewMigrationSince` or pass `{"since":"0.2.8"}` to
+`pietto.previewMigration`. Without `since` the original file diff stays available.
+
+## Request and contract JSON
+
+Open `request.json`, `request_*.json` or `*.request.json` and set `"format"`
+to `"pietto.request.v1"`. VS Code suggests dimensions, measures, filters,
+ordering and the row limit. The [request guide](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/spec/request-v1.md)
+explains the expression rules. For `contract.json`, `*.contract.json` or
+`contracts/*.json` use `"pietto.emission-contract.v1"`. The local schemas
+check structure for recognizable Pietto documents. Use Pietto to check
+bindings, expressions, target releases and premises.
+
 ## Pietto Models
 
+With Pietto 0.2.9, expand a model to see its paths, dimensions and measures
+from [`describe --project`](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/spec/semantic-catalog-v1.md).
+Expand a path for its reverse cardinality or a measure for its expression,
+grain and member references. The tree shows fields and unique keys separately.
+Click a model or member to select the name in its saved module. Save edits
+and refresh the tree before navigating. Logical dependency names and the
+relation column view have no navigation action.
+
 The **Pietto Models** view in the Explorer shows, under each root of
-`pietto.projectRoots`, every table and query of that `schema_version = 2`
-project with its output columns. It is read-only and reads only the saved
+`pietto.projectRoots`, the tables and queries with their output columns.
+Schema 2 projects work with the minimum version. Schema 4 package roots
+need Pietto 0.2.5 or later. The view is read-only and reads only the saved
 files: it runs the public
 
 ```text
 pietto explain --project=ROOT --format=json
 ```
 
-through the selected interpreter and shows its
-[relation columns](https://github.com/MianliWang/pietto/blob/v0.1.10/docs/spec/project-relation-columns-v1.md)
+through the selected installation and shows its
+[relation columns](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/spec/project-relation-columns-v1.md)
 document, `pietto.project-relation-columns.v1`, which pietto 0.1.10 has.
 
 - Tables and queries appear in project order as `table NAME` or
@@ -273,16 +406,15 @@ document, `pietto.project-relation-columns.v1`, which pietto 0.1.10 has.
   collection column expands to its element columns.
 - A project whose check fails shows how many diagnostics it has (they are in
   Problems) and no table or query. A project error is one line,
-  `project error: KIND: MESSAGE`. A `schema_version = 4` project gets one line
-  that says the view does not apply to it.
+  `project error: KIND: MESSAGE`. An older compiler may return a project
+  explanation without relation columns.
 - A root with unsaved files is marked `shows the saved files`.
 - The view runs Pietto when it becomes visible, half a second after the last
   save of a `.pietto` file or `pietto.toml` of a root, when a `pietto.*`
   setting changes, and with **Pietto: Refresh Models** (the refresh button of
   the view). It never runs while you type or while the view is hidden. A root
-  runs one `explain` at a time: a new trigger stops the running one, and a
-  result that a save has made stale is dropped.
-- Nodes do not navigate: the column view has no source locations.
+  runs one listing at a time. A new trigger stops the running one and drops
+  results from earlier saves.
 
 The column view is alpha: until Pietto freezes its public formats, a Pietto
 release may change it. Output that the extension cannot read, such as an
@@ -296,19 +428,19 @@ the view never shows part of such a result.
 Pietto. Whether the selected database can get SQL for it is known only to
 `pietto emit-sql`. Set `pietto.targetDiagnostics` to `true` (it is `false` by
 default) to have the extension run `emit-sql` after each save and show what it
-refuses as Warnings, with the source `pietto emit-sql (postgres)` or
-`pietto emit-sql (mysql)`. This is an interim feature of the extension; the
+refuses as Warnings, with the selected target in the source, for example
+`pietto emit-sql (sqlite)`. This is an interim feature of the extension. The
 language server itself stays without backend refusals.
 
 - Saving a `.pietto` file, `pietto.toml` or the emission contract of a project
   root runs the batch over every public table and query of the root, with the
-  `pietto.sqlDialect` and `pietto.emissionContract` settings:
+  selected dialect and the same contract resolution as project preview.
 
   ```text
   pietto emit-sql --project=ROOT --all --dialect=DIALECT --emission-contract=CONTRACT --format=json
   ```
 
-  A root without `pietto.emissionContract` is skipped, without a message.
+  A root with no contract configured for that target is skipped.
 - Saving a Pietto file outside every root runs
   `pietto emit-sql FILE --dialect DIALECT --format json`.
 - `emit-sql` reads the saved files, so it runs half a second after the last
@@ -336,7 +468,10 @@ language server itself stays without backend refusals.
 
 ## Quick fixes
 
-The lightbulb offers two quick fixes. They are chosen by a diagnostic's public
+The extension contributes two quick fixes. Pietto's language server can
+offer additional actions, such as number repairs and drafting a source
+contract. Review the proposed edits in the editor. The extension's own two
+actions are chosen by a diagnostic's public
 `PIE-` code (for `PIE-S2708` also its severity), never by its message, so the
 editor-only messages above, which have no code, get none.
 
@@ -350,7 +485,7 @@ editor-only messages above, which have no code, get none.
   instead, and that gets no quick fix.
 - `PIE-P1000`, a syntax error such as a retired spelling, offers **Preview
   migration (pietto migrate)**. It runs `pietto migrate FILE` on the saved
-  file through the selected interpreter and opens a diff of the file and the
+  file through the selected installation and opens a diff of the file and the
   migrated source, a read-only document. Nothing is written: to keep the
   result, run `pietto migrate FILE > FILE.new` yourself. A file with unsaved
   changes is not migrated; save it first. When `migrate` refuses, for example
@@ -361,10 +496,11 @@ editor-only messages above, which have no code, get none.
 
 ## Restricted Mode
 
-In an untrusted workspace you get highlighting, snippets and folding. No
-process is started, target diagnostics included, and `pietto.pythonPath` and `pietto.pythonArguments` from
-the workspace settings are ignored. The **Pietto Models** view only asks you
-to trust the workspace. Trusting the workspace starts the server.
+An untrusted workspace keeps highlighting, snippets, folding, local JSON
+schemas and TOML help. The extension launches no program. The status bar
+shows **Restricted** and the **Pietto Models** view asks you to trust the
+workspace. After granting trust, open a Pietto document to start the
+server if one is not already open.
 
 ## Windows and WSL
 
@@ -426,7 +562,7 @@ Root** again.
 ```bash
 npm ci --ignore-scripts
 npm run lint
-export PIETTO_TEST_PYTHON=$HOME/.venvs/pietto/bin/python   # pietto 0.1.10 or later; 0.1.11 for every host step
+export PIETTO_TEST_PYTHON=$HOME/.venvs/pietto/bin/python   # use 0.2.9 for the model and request checks
 export PIETTO_TEST_OLD_PYTHON=$HOME/.venvs/pietto-old/bin/python   # optional: a pietto without lsp
 npm test
 npm run test:host
@@ -436,8 +572,9 @@ npm run test:vsix
 ```
 
 `npm run verify` runs the lint, `npm test` and both host suites in one go.
-`npm test` runs the TextMate grammar, language configuration, snippet and
-launch tests. The grammar tests compare the grammar's word lists with
+`npm test` covers the grammar, language configuration, snippets, launch
+settings, schemas, contracts, model catalog, preview reports and target
+diagnostics. The grammar tests compare the grammar's word lists with
 `tests/fixtures/language.json` (grammar keywords, contextual words
 and the built-in names from Pietto's `grammar/vocabulary.json`) and tokenize `tests/fixtures/corpus.json` (every `pietto`
 code block of Pietto's README and language, style and worked-example docs,
@@ -445,7 +582,7 @@ and every Pietto example, with the keyword roles, strings, numbers and
 comments that Pietto's own parser found). Each snippet expands into a small file or
 project. With a matching wheel we check it for diagnostics and run
 `pietto fmt --check`. On older releases we also check that syntax added
-in 0.2.7 or 0.2.9 is refused. The tests use an isolated interpreter (`-I`).
+in 0.2.7, 0.2.8 or 0.2.9 is refused. The tests use an isolated interpreter (`-I`).
 Set `PIETTO_TEST_PYTHON` or install Pietto in `.local/pietto-venv`.
 
 Regenerate fixtures only from a trusted Pietto archive. The script runs
@@ -470,12 +607,17 @@ other systems they print a `SKIP` line instead. Each run writes its steps and
 its `SKIP` lines to `artifacts/host-results.json`
 (`artifacts/restricted-host-results.json` for `test:restricted`,
 `artifacts/vsix-host-results.json` for `test:vsix`). `npm run package` writes
-`artifacts/pietto-vscode-extension-0.4.0.vsix`, and `npm run test:vsix` installs it into an
+`artifacts/pietto-vscode-extension-0.5.0.vsix`, and `npm run test:vsix` installs it into an
 isolated profile and runs the host tests against it. The host steps of the
 pietto 0.1.11 editor features run only when the server announces them: with
 pietto 0.1.10 they print a `SKIP` line instead. Press F5 for an isolated
 development host. See [verification](docs/verification.md) and
 [architecture](docs/architecture.md).
+
+For the direct launch test, set `PIETTO_TEST_CLI` to a trusted CLI path or
+leave it unset to use the executable beside the test Python when present.
+Set `PIETTO_REQUIRE_TYPED=1` with a development CLI to require the four
+optional providers. The published server exercises the capability notice.
 
 CI (`.github/workflows/ci.yml`) runs on every push and pull request to
 `main`. On Ubuntu 26.04 with Node 22 it runs `npm ci --ignore-scripts`, the
@@ -485,21 +627,21 @@ of pietto 0.1.10, the minimum, 0.1.11, 0.1.12 and 0.2.0 through 0.2.9. On
 Linux the host suites need a display, so CI runs them on Windows only: on
 `windows-latest` with Node 22 it installs the pietto 0.2.9 wheel from PyPI
 with a native Python 3.13 into `.local/pietto-venv` and runs the build, the
-Node tests, `test:host` and `test:restricted`. pietto 0.2.9 announces every
-editor feature, so that job fails when the `test:host` results file lists a
-step skipped for a capability. `test:vsix` runs locally only.
+Node tests, `test:host` and `test:restricted`. The Windows job fails if
+`test:host` skips a required provider check. `test:vsix` runs locally only.
 
 ## Limits
 
 - One server per window. `pietto.pythonPath` and `pietto.pythonArguments` are
   read at the workspace level.
-- Highlighting reads one line at a time. Most Pietto keywords may also be
+- TextMate highlighting reads one line at a time. Most Pietto keywords may also be
   names, so a clause word such as `order` or `limit` is a keyword only where
   its clause follows on the same line, and a name spelled like an operator
   (`if`, `in`, `desc`) is shown as the operator. Diagnostics are not affected.
-- No query execution, rename, references, signature help, connection
-  testing or database installation. Formatting and completion come from
-  `pietto lsp` (pietto 0.1.11 or later; see
-  [Editor features](#editor-features-pietto-0111)). No quick fix edits a
-  Pietto file or applies a text edit: **Select project root** changes only
-  the `pietto.projectRoots` setting, to the folder you pick.
+- On Pietto 0.2.9, Find All References lists the readers of a source field
+  using column lineage. It can include downstream reads through a different
+  name. See [editor features in Pietto](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/editor-lsp.md).
+- The extension has no database connection, execution or installation
+  command. Language-server features depend on the selected program.
+  **Select project root** changes only `pietto.projectRoots` in the
+  folder you pick.

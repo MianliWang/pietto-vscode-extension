@@ -1,8 +1,8 @@
 {
   "name": "pietto-vscode-extension",
   "displayName": "Pietto",
-  "description": "Pietto highlighting and snippets, with diagnostics from the pietto lsp language server; with pietto 0.1.11 also hover, definition, symbols, import links, formatting and completion.",
-  "version": "0.4.0",
+  "description": "Edit Pietto with language server diagnostics, model navigation, snippets and read-only SQL previews for PostgreSQL, MySQL, DuckDB and SQLite.",
+  "version": "0.5.0",
   "publisher": "MianliWang",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -15,6 +15,8 @@
     "sql",
     "postgresql",
     "mysql",
+    "duckdb",
+    "sqlite",
     "lsp",
     "query language"
   ],
@@ -37,20 +39,40 @@
   ],
   "main": "./out/src/extension.js",
   "activationEvents": [
-    "onLanguage:pietto"
+    "onLanguage:pietto",
+    "workspaceContains:pietto.toml"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Highlighting, snippets and folding work. Diagnostics and the other language server features (hover, definition, symbols, links, formatting and completion with pietto 0.1.11) start pietto lsp from the selected Python and need Workspace Trust.",
+      "description": "Highlighting, snippets, folding, JSON schemas and TOML help work locally. Starting the language server, listing models and running compiler commands require Workspace Trust.",
       "restrictedConfigurations": [
         "pietto.pythonPath",
-        "pietto.pythonArguments"
+        "pietto.pythonArguments",
+        "pietto.executablePath"
       ]
     },
     "virtualWorkspaces": false
   },
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": [
+          "**/request.json",
+          "**/request_*.json",
+          "**/*.request.json"
+        ],
+        "url": "./schemas/request.schema.json"
+      },
+      {
+        "fileMatch": [
+          "**/contract.json",
+          "**/*.contract.json",
+          "**/contracts/*.json"
+        ],
+        "url": "./schemas/contract.schema.json"
+      }
+    ],
     "languages": [
       {
         "id": "pietto",
@@ -72,6 +94,25 @@
         "language": "pietto",
         "scopeName": "source.pietto",
         "path": "./syntaxes/pietto.tmLanguage.json"
+      }
+    ],
+    "semanticTokenTypes": [
+      {"id": "piettoMeasure", "superType": "function", "description": "A Pietto model measure"},
+      {"id": "piettoDimension", "superType": "property", "description": "A Pietto model dimension"},
+      {"id": "piettoPath", "superType": "namespace", "description": "A Pietto model path"},
+      {"id": "piettoConstant", "superType": "variable", "description": "A Pietto constant"},
+      {"id": "piettoUnresolved", "description": "An identifier that Pietto could not resolve"}
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "pietto",
+        "scopes": {
+          "piettoMeasure": ["entity.name.function.measure.pietto", "entity.name.function"],
+          "piettoDimension": ["variable.other.property.dimension.pietto", "variable.other.property"],
+          "piettoPath": ["entity.name.namespace.path.pietto", "entity.name.namespace"],
+          "piettoConstant": ["variable.other.constant.pietto", "variable.other.constant"],
+          "piettoUnresolved": ["invalid.illegal.unresolved.pietto", "invalid.illegal"]
+        }
       }
     ],
     "snippets": [
@@ -110,6 +151,37 @@
         "title": "Pietto: Preview Project SQL (Module)"
       },
       {
+        "command": "pietto.inspectSqlPreview",
+        "title": "Pietto: Inspect SQL Preview",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "pietto.previewRequestSql",
+        "title": "Pietto: Preview Model Request SQL",
+        "icon": "$(preview)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "pietto.previewChangeSql",
+        "title": "Pietto: Preview Change SQL",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "pietto.previewCheckSql",
+        "title": "Pietto: Preview Check SQL",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "pietto.previewIndexAdvice",
+        "title": "Pietto: Preview Index Advice",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "pietto.previewMigrationSince",
+        "title": "Pietto: Review Changes Since Release",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "pietto.refreshModels",
         "title": "Pietto: Refresh Models",
         "icon": "$(refresh)"
@@ -127,10 +199,22 @@
     "viewsWelcome": [
       {
         "view": "pietto.models",
-        "contents": "No Pietto project root is selected. This view lists the columns of every table and query of each root in pietto.projectRoots, from its saved files.\n[Select Project Root](command:pietto.selectProject)"
+        "contents": "Select a root to browse saved relation columns and, with Pietto 0.2.9 or later, models, paths, dimensions and measures.\n[Select Project Root](command:pietto.selectProject)"
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "pietto.previewRequestSql",
+          "when": "resourceScheme == file && resourceFilename =~ /^(request(_.*)?|.*\\.request)\\.json$/ && isWorkspaceTrusted",
+          "group": "navigation"
+        },
+        {
+          "command": "pietto.inspectSqlPreview",
+          "when": "resourceScheme == pietto-sql-preview && resourceExtname == .sql && isWorkspaceTrusted",
+          "group": "navigation"
+        }
+      ],
       "view/title": [
         {
           "command": "pietto.refreshModels",
@@ -142,6 +226,12 @@
     "configuration": {
       "title": "Pietto",
       "properties": {
+        "pietto.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to a trusted Pietto CLI on the extension host. Set only in User or Remote settings. All commands use it directly, ignoring Python and its arguments. Leave empty for Python isolated mode."
+        },
         "pietto.pythonPath": {
           "type": "string",
           "default": "python",
@@ -170,27 +260,31 @@
           "type": "string",
           "enum": [
             "postgres",
-            "mysql"
+            "mysql",
+            "duckdb",
+            "sqlite"
           ],
           "enumDescriptions": [
             "PostgreSQL",
-            "MySQL"
+            "MySQL",
+            "DuckDB (project SQL only)",
+            "SQLite"
           ],
           "default": "postgres",
           "scope": "resource",
-          "description": "The emit-sql --dialect of Pietto: Preview SQL (Single File) and Pietto: Preview Project SQL (Module). A command argument {\"dialect\": \"mysql\"} overrides it."
+          "description": "SQL dialect for previews, review commands and target diagnostics. A dialect argument overrides this setting for one command. DuckDB SQL requires a project."
         },
         "pietto.emissionContract": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "The emission contract file that Pietto: Preview Project SQL (Module) passes as emit-sql --emission-contract: a path relative to the project root with / separators, such as contract.json. Its target family must be the selected dialect. A command argument {\"emissionContract\": \"...\"} overrides it."
+          "description": "Optional override for [contract.<dialect>].emission_contract in the selected project's saved pietto.toml. Give a project-relative path with / separators. A command argument {\"emissionContract\": \"...\"} takes precedence."
         },
         "pietto.targetDiagnostics": {
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "After a save, show as Warnings in the Problems panel what pietto emit-sql refuses for the pietto.sqlDialect target: backend refusals (PIE-B…) and emit-sql's own errors. It reads the saved files: a project root runs emit-sql --project ROOT --all with pietto.emissionContract and is skipped without one; a Pietto file outside every root runs emit-sql FILE."
+          "description": "After a save, show Warnings for backend refusals (PIE-B…) and emit-sql errors for pietto.sqlDialect. A project needs a matching emission_contract in pietto.toml or an explicit pietto.emissionContract. Files outside every root use single-file emission."
         }
       }
     }
@@ -208,6 +302,7 @@
     "package": "node -e \"require('node:fs').mkdirSync('artifacts', {recursive: true})\" && vsce package --out artifacts"
   },
   "dependencies": {
+    "smol-toml": "1.9.1",
     "vscode-languageclient": "9.0.1"
   },
   "devDependencies": {
@@ -215,6 +310,7 @@
     "@types/vscode": "^1.90.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
+    "ajv": "6.15.0",
     "eslint": "^10.12.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.2",

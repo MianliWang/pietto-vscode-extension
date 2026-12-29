@@ -1,14 +1,30 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {commandArguments, debounce, fromWsl, isWslLauncher, migrateArguments, previewArguments, probe, probeArguments, projectPreviewArguments, projectsOf, projectTargetArguments, resolveRoots, serverArguments, strings, toWsl} from '../src/launch';
+import {commandArguments, debounce, fromWsl, isWslLauncher, migrateArguments, previewArguments, probe, probeArguments, program, projectPreviewArguments, projectsOf, projectTargetArguments, pythonCandidates, resolveRoots, serverArguments, strings, toWsl} from '../src/launch';
 import {parseMigration, previewMigration, previewProjectSql, previewSql} from '../src/preview';
 import {python, pythonArguments} from './editor';
 
 const token = {onCancellationRequested: () => ({dispose() {}})};
+
+test('interpreter choices keep an existing selection first and inspect only local virtual environments', async t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'pietto choices '));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const file = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const selected = path.join(root, 'selected');
+  mkdirSync(path.dirname(file), {recursive: true});
+  for (const target of [file, selected]) writeFileSync(target, 'not an executable');
+  const folders = [{name: 'local', root}, {name: 'missing', root: path.join(root, 'missing')}];
+  const venv = {file, folder: 'local'};
+  assert.deepEqual(await pythonCandidates(selected, folders), [{file: selected, folder: undefined}, venv]);
+  assert.deepEqual(await pythonCandidates(file, folders), [{file, folder: undefined}]);
+  for (const invalid of [undefined, root, 'python', 'relative/bin/python', file + '\n']) {
+    assert.deepEqual(await pythonCandidates(invalid, folders), [venv]);
+  }
+});
 
 test('migration preview passes a filename as an argument, never as Python source', () => {
   const source = "/work/it's old.pietto";
@@ -85,6 +101,21 @@ test('a burst of restart triggers runs one restart after the last; cancel drops 
   restart.schedule();
   t.mock.timers.tick(500);
   assert.equal(restarts, 2);
+});
+
+test('direct mode requires an explicit absolute program, bypasses all Python arguments and keeps paths literal', () => {
+  const cli = path.join(tmpdir(), "Pietto ' CLI");
+  assert.deepEqual(program(cli, 'wsl.exe', ['-d', 'Ubuntu']), {binary: cli, launcher: 'direct', wsl: false});
+  assert.deepEqual(program('', 'python', ['direct']), {binary: 'python', launcher: ['direct'], wsl: false});
+  assert.deepEqual(serverArguments('direct'), ['lsp']);
+  assert.deepEqual(probeArguments('direct'), ['lsp', '--help']);
+  assert.deepEqual(previewArguments('direct', ["a b's.pietto"], 'sqlite'),
+    ['emit-sql', "a b's.pietto", '--dialect', 'sqlite', '--format', 'json']);
+  assert.deepEqual(migrateArguments('direct', 'a file.pietto'), ['migrate', 'a file.pietto']);
+  assert.ok(serverArguments(['direct']).includes('-I'));
+  for (const setting of [null, 1, true, [], 'pietto', './pietto', ' ', cli + '\0', cli + '\n']) {
+    assert.equal(program(setting, 'python', []), undefined);
+  }
 });
 
 test('the server runs the pietto console entry point in isolated mode after the launcher arguments', () => {

@@ -1,32 +1,71 @@
 import {execFile} from 'node:child_process';
+import {stat} from 'node:fs/promises';
 import * as path from 'node:path';
+
+// A direct CLI gets only Pietto arguments. A Python launcher, including an
+// empty array, always gets the isolated console entry point.
+export type Launcher = string[] | 'direct';
+export type Program = {binary: string; launcher: Launcher; wsl: boolean};
+
+// Inspect only paths already known to the editor. Do not run a candidate
+// until the user selects it and confirms its full path.
+export async function pythonCandidates(selected: string | undefined, folders: {name: string; root: string}[]) {
+  const choices: {file: string; folder?: string}[] = [];
+  const local = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python';
+  const candidates = [{file: selected, folder: undefined},
+    ...folders.map(({name, root}) => ({file: path.join(root, '.venv', local), folder: name}))];
+  for (const {file, folder} of candidates) {
+    if (!file || !path.isAbsolute(file) || /[\0\r\n]/.test(file) || choices.some(item => item.file === file)) continue;
+    if ((await stat(file).catch(() => undefined))?.isFile()) choices.push({file, folder});
+  }
+  return choices;
+}
+
+export function program(executable: unknown, python: unknown, args: unknown): Program | undefined {
+  if (executable !== '' && executable !== undefined) {
+    if (typeof executable !== 'string' || !path.isAbsolute(executable) || /[\0\r\n]/.test(executable)) return undefined;
+    return {binary: executable, launcher: 'direct', wsl: false};
+  }
+  if (typeof python !== 'string') return undefined;
+  return {binary: python, launcher: strings(args), wsl: isWslLauncher(python)};
+}
 
 // The console entry point `pietto = "pietto.cli:main"`, run through the selected
 // interpreter in isolated mode (-I: no PYTHON* variables, user site or working-directory
 // imports). Single quotes keep the script intact if a WSL launcher hands it to a shell.
 const entryPoint = (argv: string[]) => ['-I', '-c', `import sys; from pietto.cli import main; sys.exit(main([${argv.map(arg => `'${arg}'`).join(', ')}]))`];
-export const serverArguments = (launcher: string[]) => [...launcher, ...entryPoint(['lsp'])];
-export const probeArguments = (launcher: string[]) => [...launcher, ...entryPoint(['lsp', '--help'])];
+export const serverArguments = (launcher: Launcher) => launcher === 'direct' ? ['lsp'] : [...launcher, ...entryPoint(['lsp'])];
+export const probeArguments = (launcher: Launcher) => launcher === 'direct' ? ['lsp', '--help'] : [...launcher, ...entryPoint(['lsp', '--help'])];
 
 // Commands with document paths must pass their arguments separately. Embedding those paths
 // in the Python program would make a quote in a filename change the program itself.
 const commandEntryPoint = ['-I', '-c', 'import sys; from pietto.cli import main; sys.exit(main(sys.argv[1:]))'];
-export const commandArguments = (launcher: string[], argv: string[]) => [...launcher, ...commandEntryPoint, ...argv];
-export type Dialect = 'postgres' | 'mysql';
-export const isDialect = (value: unknown): value is Dialect => value === 'postgres' || value === 'mysql';
-export const previewArguments = (launcher: string[], source: string[], dialect: Dialect) => commandArguments(launcher, ['emit-sql', ...source, '--dialect', dialect, '--format', 'json']);
+export const commandArguments = (launcher: Launcher, argv: string[]) => launcher === 'direct' ? argv : [...launcher, ...commandEntryPoint, ...argv];
+export const dialects = ['postgres', 'mysql', 'duckdb', 'sqlite'] as const;
+export type Dialect = typeof dialects[number];
+export const isDialect = (value: unknown): value is Dialect => dialects.some(dialect => dialect === value);
+export const duckdbProject = 'DuckDB requires a project. Select a Pietto project root and use Preview Project SQL (Module).';
+export const previewArguments = (launcher: Launcher, source: string[], dialect: Dialect) => commandArguments(launcher, ['emit-sql', ...source, '--dialect', dialect, '--format', 'json']);
 // The batch form of project emit-sql, narrowed to one module. Each value is joined to its
 // option with `=`, so a module or contract path that starts with `-` stays a value.
 export interface ProjectRequest {readonly root: string; readonly module: string; readonly dialect: Dialect; readonly contract: string}
-export const projectPreviewArguments = (launcher: string[], {root, module, dialect, contract}: ProjectRequest) => commandArguments(launcher,
+export const projectPreviewArguments = (launcher: Launcher, {root, module, dialect, contract}: ProjectRequest) => commandArguments(launcher,
   ['emit-sql', `--project=${root}`, '--all', `--module=${module}`, `--dialect=${dialect}`, `--emission-contract=${contract}`, '--format=json']);
 // The same batch over every public table and query of the root, for target diagnostics.
 export type ProjectTarget = Omit<ProjectRequest, 'module'>;
-export const projectTargetArguments = (launcher: string[], {root, dialect, contract}: ProjectTarget) => commandArguments(launcher,
+export const projectTargetArguments = (launcher: Launcher, {root, dialect, contract}: ProjectTarget) => commandArguments(launcher,
   ['emit-sql', `--project=${root}`, '--all', `--dialect=${dialect}`, `--emission-contract=${contract}`, '--format=json']);
-export const migrateArguments = (launcher: string[], source: string) => commandArguments(launcher, ['migrate', source]);
-// The relation columns of a schema_version 2 project (pietto.project-relation-columns.v1).
-export const explainArguments = (launcher: string[], root: string) => commandArguments(launcher, ['explain', `--project=${root}`, '--format=json']);
+export const migrateArguments = (launcher: Launcher, source: string) => commandArguments(launcher, ['migrate', source]);
+// The relation columns of a project (pietto.project-relation-columns.v1).
+export const explainArguments = (launcher: Launcher, root: string) => commandArguments(launcher, ['explain', `--project=${root}`, '--format=json']);
+export const describeArguments = (launcher: Launcher, root: string) => commandArguments(launcher, ['describe', `--project=${root}`, '--format=json']);
+
+// Language servers before 0.2.9 do not ship describe. Avoid running an unknown command
+// each time a file is saved. Later servers still have to return a supported document.
+export function hasModels(version?: string): boolean {
+  const parts = version?.match(/^(\d+)\.(\d+)\.(\d+)(?:[-+.].*)?$/);
+  return !!parts && (+parts[1] > 0 || +parts[2] > 2 || (+parts[2] === 2 && +parts[3] >= 9));
+}
 
 // Restart triggers come in bursts (a checkout rewriting pietto.toml, a settings file saved
 // with several pietto.* changes), so one restart runs after the last of them.
@@ -44,10 +83,10 @@ export const strings = (value: unknown): string[] => Array.isArray(value) ? valu
 // older pietto gets one message instead of a language client that keeps restarting.
 // The message is the last line of error output (UTF-16LE when it comes from wsl.exe), or
 // Node's own error when the interpreter cannot be started at all, such as an empty path.
-export function probe(python: string, launcher: string[]): Promise<string | undefined> {
+export function probe(binary: string, launcher: Launcher): Promise<string | undefined> {
   return new Promise(resolve => {
     try {
-      execFile(python, probeArguments(launcher), {encoding: 'buffer', timeout: 60_000, windowsHide: true}, (error, _stdout, stderr) =>
+      execFile(binary, probeArguments(launcher), {encoding: 'buffer', timeout: 60_000, windowsHide: true}, (error, _stdout, stderr) =>
         resolve(error ? stderr.toString(stderr.includes(0) ? 'utf16le' : 'utf8').trim().split(/\r?\n/).at(-1) || error.message : undefined));
     } catch (error) {
       resolve(String(error instanceof Error ? error.message : error));

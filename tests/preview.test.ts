@@ -4,11 +4,45 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {projectPreviewArguments, ProjectRequest} from '../src/launch';
+import {duckdbProject, isDialect, projectPreviewArguments, ProjectRequest} from '../src/launch';
+import {fileTargets, projectTargets} from '../src/target';
 import {parsePreview, parseProjectPreview, previewProjectSql, previewSql, ProjectPreviewResult, showIfCurrent} from '../src/preview';
-import {emissionFixture, python, pythonArguments} from './editor';
+import {embeddedProject, emissionFixture, python, pythonArguments} from './editor';
 
 const envelope = (fields: Record<string, unknown>) => JSON.stringify({schema_version: 1, command: 'emit-sql', ok: true, path: 'one.pietto', dialect: 'postgres', output: null, diagnostics: [], cli_errors: [], artifacts: [], ...fields});
+
+test('DuckDB file preview and diagnostics explain the project requirement without starting a process', async () => {
+  const token = {onCancellationRequested: () => { throw new Error('unexpected command'); }};
+  for (const name of ['mysql', 'postgres', 'sqlite', 'duckdb']) assert.ok(isDialect(name));
+  for (const other of ['DuckDB', 'sqlite3', undefined, ['mysql']]) assert.ok(!isDialect(other));
+  assert.deepEqual(await previewSql('', [], 'file.pietto', 'duckdb', token), {status: 'refused', message: duckdbProject});
+  assert.deepEqual(await fileTargets('', [], 'file.pietto', 'duckdb', token), {status: 'failed', message: duckdbProject});
+});
+
+test('installed Pietto previews DuckDB and SQLite projects and checks saved targets', async t => {
+  if (!emissionFixture().from029) return t.skip('The pinned contracts here are for Pietto 0.2.9.');
+  const token = {onCancellationRequested: () => ({dispose() {}})};
+  const root = mkdtempSync(path.join(tmpdir(), 'pietto-targets-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  for (const dialect of ['duckdb', 'sqlite'] as const) {
+    const duck = dialect === 'duckdb';
+    const module = 'main.pietto';
+    const source = path.join(root, module);
+    const request = {root, module, dialect, contract: dialect + '.json'};
+    for (const [file, text] of Object.entries(embeddedProject(dialect))) writeFileSync(path.join(root, file), text);
+    const result = await previewProjectSql(python(), pythonArguments(), request, token);
+    assert.ok(result.status === 'ready', JSON.stringify(result));
+    assert.equal(result.items[0].status, 'VERIFIED', result.items[0].text);
+    assert.match(result.items[0].text, /SELECT/);
+    assert.deepEqual(await projectTargets(python(), pythonArguments(), request, token), {status: 'ready', problems: []});
+    if (!duck) {
+      const single = await previewSql(python(), pythonArguments(), source, 'sqlite', token);
+      assert.ok(single.status === 'ready', JSON.stringify(single));
+      assert.match(single.artifacts[0].sql, /SELECT/);
+      assert.deepEqual(await fileTargets(python(), pythonArguments(), source, 'sqlite', token), {status: 'ready', problems: []});
+    }
+  }
+});
 
 test('single-file SQL preview accepts only the emit-sql v1 envelope of the requested dialect and preserves artifact order', () => {
   const artifacts = [{kind: 'query', name: 'first', sql: 'SELECT 1'}, {kind: 'table', name: 'second', sql: 'SELECT 2'}];
@@ -56,6 +90,25 @@ const located = {code: 'PIE-B1003', location: {path: 'models/main.pietto', line:
 const diagnostic = {code: 'PIE-S2102', severity: 'error', message: 'Unknown field: emial', location: {path: 'models/main.pietto', line: 26, column: 9, end_line: 26, end_column: 14}, suggestion: null};
 const batch = (status: string, items: unknown[], failed: unknown = null) => JSON.stringify({format: 'pietto.sql-emission.batch.v1', status, items, failure: failed, added: []});
 const item = (kind: string, name: string, document: unknown, module?: string) => ({owner: owner(kind, name, module), path: 'artifacts/000000.json', document});
+
+test('a module with a query and a check preserves the query, violation count and row SQL in order', () => {
+  const rule = {kind: 'check', name: 'positive', sql: 'SELECT count(*) AS violations FROM lines WHERE qty <= 0', rows_sql: 'SELECT * FROM lines WHERE qty <= 0'};
+  const check = {format: 'pietto.check-emission.v1', mode: 'project', owner: owner('check', 'positive'),
+    dialect: 'postgres', status: 'VERIFIED', checks: [rule], diagnostics: []};
+  const parse = (doc: unknown) => parseProjectPreview(batch('VERIFIED', [
+    item('query', 'orders', verified('SELECT qty FROM lines')), item('check', 'positive', doc),
+  ]), 0, 'models/main.pietto', 'postgres');
+  assert.deepEqual(parse(check), {status: 'ready', items: [
+    {kind: 'query', name: 'orders', status: 'VERIFIED', text: 'SELECT qty FROM lines'},
+    {kind: 'check', name: 'positive', status: 'VERIFIED', text: rule.sql},
+    {kind: 'violating rows', name: 'positive', status: 'VERIFIED', text: rule.rows_sql},
+  ]});
+  for (const change of [{owner: owner('check', 'other')}, {dialect: 'mysql'}, {checks: []}, {checks: [{...rule, rows_sql: 0}]},
+    {checks: [{...rule, rows_sql: '   '}]}, {checks: [{...rule, sql: ''}]}, {mode: 'file'}]) {
+    assert.equal(parse({...check, ...change}).status, 'failed');
+  }
+  assert.equal(parse(verified('SELECT 1')).status, 'failed');
+});
 
 test('project SQL preview lists every batch item in order, with the exact SQL or Pietto\'s text presentation of a refused document', () => {
   const v2 = verified('SELECT $1', 'postgres', 'pietto.sql-emission.v2');
@@ -210,7 +263,9 @@ test('the real pietto emit-sql previews a MySQL file and the modules of a two-di
       .map(report => report.slice(report.indexOf('\n') + 1)).join('');
     assert.equal(bodies(postgres), await stderr(request));
     assert.deepEqual(await previewProjectSql(python(), pythonArguments(), {root: project, module: 'models/my things.pietto', dialect: 'mysql', contract: 'contracts/my.json'}, token),
-      {status: 'ready', items: [{kind: 'table', name: 'all_things', status: 'VERIFIED', text: emission.select + ' `s0`.`thing_id` AS `id`, `s0`.`thing_label` AS `label` FROM `fixture`.`things` AS `s0`'}]});
+      {status: 'ready', items: [{kind: 'table', name: 'all_things', status: 'VERIFIED',
+        summary: `table all_things in models/my things.pietto, MySQL\nmysql ${emission.mysql}    pietto.sql-emission.v1 VERIFIED\n\nColumns\n  id: Int\n  label: Text`,
+        text: emission.select + ' `s0`.`thing_id` AS `id`, `s0`.`thing_label` AS `label` FROM `fixture`.`things` AS `s0`'}]});
     const conflict = await previewProjectSql(python(), pythonArguments(), {...request, dialect: 'mysql'}, token);
     // From 0.2.9 the contract is checked once before selection. A rejection belongs to
     // the whole batch. Compare the complete message, including the CLI's suggested fix.

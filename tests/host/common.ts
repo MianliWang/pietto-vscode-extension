@@ -6,6 +6,7 @@ import {ModelItem} from '../../src/models';
 export interface Api {
   readonly client?: {initializeResult?: {capabilities?: Record<string, unknown>; serverInfo?: {name: string; version?: string}}};
   readonly notices: string[];
+  readonly status: {readonly text: string; readonly tooltip?: string};
   readonly models: vscode.TreeDataProvider<ModelItem>;
 }
 

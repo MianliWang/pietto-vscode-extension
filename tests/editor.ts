@@ -53,3 +53,25 @@ export const quietEditor = {
   'workbench.startupEditor': 'none',
   'files.hotExit': 'off',
 };
+
+// One saved module and contract for both the CLI and the editor host checks.
+export function embeddedProject(dialect: 'duckdb' | 'sqlite') {
+  const duck = dialect === 'duckdb';
+  const module = 'main.pietto';
+  const config = `schema_version = 2\n[sources]\ninclude = ["main.pietto"]\n[contract.${dialect}]\nemission_contract = "${dialect}.json"\n`;
+  const source = `shape Item:\n    id: Int\n\nsource items: Item = ${duck ? 'duckdb.arrow' : 'sqlite.table'}("items")\n\nquery ids:\n    from items\n    select id\n`;
+  const contract = JSON.stringify({
+    format: 'pietto.emission-contract.v1', target: {family: dialect, release: duck ? '2.0.1' : '3.53.1'},
+    sources: [{
+      selector: {module, kind: 'source', name: 'items'}, relation: {namespace: duck ? 'arrow' : 'main', name: 'items'},
+      scan: duck ? 'arrow_registration' : 'relation_rows',
+      fields: [{ordinal: 0, name: 'id', column: 'id', representation: {storage: {kind: duck ? 'arrow_int64' : 'sqlite_integer'},
+        nullable: false, domain: {kind: 'int_range', min: '-9223372036854775808', max: '9223372036854775807'}}}],
+      premises: ['row_domain_matches', 'read_only_object'].map(key => ({key, scope: 'source', value: true})),
+    }],
+    environment: [{key: 'client_encoding', scope: 'statement', value: duck ? 'UTF8' : 'UTF-8'},
+      {key: 'operator_environment', scope: 'statement', value: 'builtin_only'},
+      {key: 'parameter_protocol', scope: 'statement', value: dialect + '_prepared'}],
+  });
+  return {'pietto.toml': config, [module]: source, [dialect + '.json']: contract};
+}

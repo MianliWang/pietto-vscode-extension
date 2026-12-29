@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Pietto model request",
+  "description": "One structured model query. Pietto checks expressions, names and result types.",
+  "defaultSnippets": [
+    {
+      "label": "Pietto model request",
+      "body": {
+        "format": "pietto.request.v1",
+        "module": "${1:models/sales.pietto}",
+        "model": "${2:sales}",
+        "dimensions": ["${3:region}"],
+        "measures": ["${4:revenue}"]
+      }
+    }
+  ],
+  "if": {
+    "type": "object",
+    "anyOf": [
+      { "required": ["format"], "properties": { "format": { "type": "string", "pattern": "^pietto\\." } } },
+      { "required": ["module", "model"], "anyOf": [{ "required": ["dimensions"] }, { "required": ["measures"] }] }
+    ]
+  },
+  "then": {
+    "type": "object",
+    "required": ["format", "module", "model"],
+    "additionalProperties": false,
+    "properties": {
+      "format": { "const": "pietto.request.v1" },
+      "module": {
+        "description": "The exporting module, written as an import from the project root.",
+        "type": "string",
+        "pattern": "^[^\"\\\\\\r\\n]+$"
+      },
+      "model": { "description": "The exported model name.", "type": "string", "pattern": "^[A-Za-z_][A-Za-z_0-9]*$" },
+      "dimensions": { "description": "Grouping keys or named values.", "type": "array", "items": { "$ref": "#/definitions/item" } },
+      "measures": { "description": "Measures or aggregate expressions.", "type": "array", "items": { "$ref": "#/definitions/item" } },
+      "where": { "description": "Row conditions applied before grouping.", "type": "array", "items": { "$ref": "#/definitions/item" } },
+      "having": { "description": "Group conditions require dimensions and measures.", "type": "array", "items": { "$ref": "#/definitions/item" } },
+      "order_by": { "description": "Ordering over the request's outputs.", "type": "array", "items": { "$ref": "#/definitions/item" } },
+      "limit": { "description": "Maximum rows, or null for all rows.", "type": ["integer", "null"] }
+    },
+    "anyOf": [{ "$ref": "#/definitions/group" }, { "$ref": "#/definitions/aggregate" }],
+    "if": { "required": ["having"], "properties": { "having": { "minItems": 1 } } },
+    "then": { "allOf": [{ "$ref": "#/definitions/group" }, { "$ref": "#/definitions/aggregate" }] }
+  },
+  "definitions": {
+    "item": { "type": "string", "pattern": "\\S", "not": { "pattern": "[\\r\\n]" } },
+    "group": { "required": ["dimensions"], "properties": { "dimensions": { "minItems": 1 } } },
+    "aggregate": { "required": ["measures"], "properties": { "measures": { "minItems": 1 } } }
+  }
+}

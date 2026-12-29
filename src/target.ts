@@ -1,5 +1,6 @@
-import {Dialect, previewArguments, projectTargetArguments, ProjectTarget} from './launch';
-import {Cancellation, dialectNames, envelope, isRecord, parseBatch, run, sameDialect, shown, Stopped} from './preview';
+import {Dialect, duckdbProject, Launcher, previewArguments, ProjectTarget, projectTargetArguments} from './launch';
+import {Cancellation, dialectNames, envelope, parseBatch, run, sameDialect, Stopped} from './preview';
+import {isRecord, shown} from './values';
 
 // Target diagnostics: what `pietto emit-sql` refuses for the selected dialect, from the saved
 // files. pietto lsp already shows the check diagnostics, so only PIE-B refusals and the CLI
@@ -24,9 +25,10 @@ export type TargetResult = {readonly status: 'ready'; readonly problems: Problem
 // The CLI error kinds of a project load, which pietto lsp reports from check --project.
 const lspKinds: readonly unknown[] = ['project_root', 'config_read', 'config_parse', 'config_schema', 'project_path', 'project_glob', 'project_resource', 'source_read'];
 const severities: readonly unknown[] = ['error', 'warning', 'info'];
-const isPosition = (value: unknown) => Number.isInteger(value) && (value as number) >= 1;
+const isPosition = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 1;
 // A normalized project-relative path, as Pietto writes module paths.
-const isRelative = (value: unknown): value is string => typeof value === 'string' && value.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+export const isRelative = (value: unknown): value is string => typeof value === 'string' &&
+  !/[\\:\x00-\x1f]/.test(value) && value.split('/').every(part => part !== '' && part !== '.' && part !== '..');
 
 // Where the problems of one document go. `source`: single-file mode, whose locations name that
 // file. `home`: where a problem without a usable location goes (an owner's module, else null).
@@ -36,7 +38,7 @@ type Located = {readonly path: string | null; readonly location: Location};
 
 // A document location; null for none and, in a project, for one without a path; undefined for
 // an unknown shape.
-function locate(value: unknown, {source}: Place): Located | null | undefined {
+export function locate(value: unknown, {source}: Place): Located | null | undefined {
   if (value === null) return null;
   if (!isRecord(value) || !isPosition(value.line) || !isPosition(value.column)
     || !(value.end_line === null || isPosition(value.end_line)) || !(value.end_column === null || isPosition(value.end_column))) return undefined;
@@ -112,14 +114,15 @@ export function parseProjectTargets(stdout: string, exit: number | null, dialect
 }
 
 // `emit-sql FILE`, with the limits of the single-file SQL preview.
-export async function fileTargets(python: string, launcher: string[], source: string, dialect: Dialect, token: Cancellation): Promise<TargetResult> {
-  const ran = await run(python, previewArguments(launcher, [source], dialect), `${dialectNames[dialect]} target diagnostics`, 4 * 1024 * 1024, 30_000, token);
+export async function fileTargets(binary: string, launcher: Launcher, source: string, dialect: Dialect, token: Cancellation): Promise<TargetResult> {
+  if (dialect === 'duckdb') return {status: 'failed', message: duckdbProject};
+  const ran = await run(binary, previewArguments(launcher, [source], dialect), `${dialectNames[dialect]} target diagnostics`, 4 * 1024 * 1024, 30_000, token);
   return ran.status === 'done' ? parseFileTargets(ran.stdout, ran.exit, dialect, source) : ran;
 }
 
 // The batch over the whole root, with the limits of the project SQL preview.
-export async function projectTargets(python: string, launcher: string[], request: ProjectTarget, token: Cancellation): Promise<TargetResult> {
-  const ran = await run(python, projectTargetArguments(launcher, request), `project ${dialectNames[request.dialect]} target diagnostics`, 64 * 1024 * 1024, 60_000, token);
+export async function projectTargets(binary: string, launcher: Launcher, request: ProjectTarget, token: Cancellation): Promise<TargetResult> {
+  const ran = await run(binary, projectTargetArguments(launcher, request), `project ${dialectNames[request.dialect]} target diagnostics`, 64 * 1024 * 1024, 60_000, token);
   return ran.status === 'done' ? parseProjectTargets(ran.stdout, ran.exit, request.dialect, request.contract) : ran;
 }
 

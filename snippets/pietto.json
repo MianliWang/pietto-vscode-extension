@@ -21,7 +21,7 @@
   "Constant": {
     "prefix": "constant",
     "body": ["${1:cutoff}: ${2:Date} = ${3:\"2024-01-31\"}$0"],
-    "description": "Declare a top-level constant of a single file: a name, its type and one literal of it."
+    "description": "Declare a top-level constant in a file or a project module. Project constants require Pietto 0.2.8 or later."
   },
   "Source": {
     "prefix": "source",
@@ -37,6 +37,15 @@
       "    select ${4:id}$0"
     ],
     "description": "Declare a query: from, where, select."
+  },
+  "Check block": {
+    "prefix": "check",
+    "body": [
+      "check ${1:positive_amount}:",
+      "    from ${2:orders}",
+      "    ensure ${3:amount_cents} ${4:> 0}$0"
+    ],
+    "description": "Declare a data rule over a relation in Pietto 0.2.8 or later."
   },
   "Change block": {
     "prefix": "change",
@@ -84,6 +93,26 @@
       "    ${3:order_total} = sum(${4:amount_cents})$0"
     ],
     "description": "Declare measures for an existing relation with a unique key in a Pietto 0.2.9+ project."
+  },
+  "Model path": {
+    "prefix": "path",
+    "body": ["${1:customer} = ${2:customers} on ${3:order_customer}(${4:orders}, ${1})$0"],
+    "description": "Name a model path using an existing relationship in a Pietto 0.2.9+ project."
+  },
+  "Rollup": {
+    "prefix": "rollup",
+    "body": ["rollup(${1:plant}, ${2:pot})$0"],
+    "description": "After group by, add subtotals for each prefix of the keys and one grand total."
+  },
+  "Cube": {
+    "prefix": "cube",
+    "body": ["cube(${1:plant}, ${2:pot})$0"],
+    "description": "After group by, group on every subset of these keys."
+  },
+  "Grouping sets": {
+    "prefix": "grouping sets",
+    "body": ["grouping sets((${1:plant}, ${2:pot}), (${1}), ())$0"],
+    "description": "After group by, list the desired groups. An empty tuple gives the grand total."
   },
   "Grouped query": {
     "prefix": "query",

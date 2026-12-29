@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Pietto emission contract",
+  "description": "Pietto checks version support, bindings, ordinals, representations and premises when emitting SQL.",
+  "if": {
+    "type": "object",
+    "anyOf": [
+      { "required": ["format"], "properties": { "format": { "type": "string", "pattern": "^pietto\\." } } },
+      { "required": ["target", "sources", "environment"] }
+    ]
+  },
+  "then": {
+    "type": "object",
+    "required": ["format", "target", "sources", "environment"],
+    "additionalProperties": false,
+    "properties": {
+      "format": { "const": "pietto.emission-contract.v1" },
+      "target": {
+        "type": "object",
+        "required": ["family", "release"],
+        "additionalProperties": false,
+        "properties": {
+          "family": { "enum": ["postgres", "mysql", "duckdb", "sqlite", "bigquery", "snowflake", "trino", "redshift"] },
+          "release": { "description": "Target release understood by the installed compiler.", "type": "string", "minLength": 1 }
+        }
+      },
+      "sources": { "type": "array", "items": { "$ref": "#/definitions/source" } },
+      "environment": { "$ref": "#/definitions/premises" }
+    }
+  },
+  "definitions": {
+    "name": { "type": "string", "minLength": 1 },
+    "selector": {
+      "type": "object",
+      "required": ["module", "kind", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "module": { "$ref": "#/definitions/name" },
+        "kind": { "const": "source" },
+        "name": { "$ref": "#/definitions/name" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["selector", "relation", "scan", "fields", "premises"],
+      "additionalProperties": false,
+      "properties": {
+        "selector": { "$ref": "#/definitions/selector" },
+        "relation": {
+          "type": "object",
+          "required": ["namespace", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "namespace": { "$ref": "#/definitions/name" },
+            "name": { "$ref": "#/definitions/name" }
+          }
+        },
+        "scan": { "enum": ["relation_rows", "arrow_registration"] },
+        "fields": { "type": "array", "items": { "$ref": "#/definitions/field" } },
+        "premises": { "$ref": "#/definitions/premises" }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["ordinal", "name", "column", "representation"],
+      "additionalProperties": false,
+      "properties": {
+        "ordinal": { "type": "integer", "minimum": 0, "description": "Zero-based position in source order." },
+        "name": { "$ref": "#/definitions/name" },
+        "column": { "$ref": "#/definitions/name" },
+        "representation": {
+          "type": "object",
+          "required": ["storage", "nullable", "domain"],
+          "additionalProperties": false,
+          "properties": {
+            "storage": { "$ref": "#/definitions/descriptor" },
+            "nullable": { "type": "boolean" },
+            "domain": { "$ref": "#/definitions/descriptor" }
+          }
+        }
+      }
+    },
+    "descriptor": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": { "kind": { "$ref": "#/definitions/name" } }
+    },
+    "premises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "scope", "value"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "$ref": "#/definitions/name" },
+          "scope": {
+            "anyOf": [
+              { "enum": ["statement", "source"] },
+              {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": { "enum": ["source", "expression"] },
+                  "selector": { "$ref": "#/definitions/selector" },
+                  "source": { "$ref": "#/definitions/selector" }
+                }
+              }
+            ]
+          },
+          "value": { "description": "The value required by the key in this scope." }
+        }
+      }
+    }
+  }
+}

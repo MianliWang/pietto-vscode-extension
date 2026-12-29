@@ -1,5 +1,50 @@
 # Verification
 
+## SQL review, models and negotiated editor features
+
+The local verification target is Node 22.24.0 and VS Code 1.151.1 on
+Linux x86-64. Run the [development commands](../README.md#develop-and-verify)
+from a clean checkout. Use the published Pietto 0.2.9 wheel for the
+released-server path. Use the VSIX for extension 0.5.0 to check the
+installed build with both the published and development servers.
+
+- The Node matrix covers Pietto 0.1.10 through 0.1.12 and 0.2.0 through
+  0.2.9. Two checks use 0.2.9 project and model fixtures and skip earlier
+  compilers. Coverage includes mixed check and query batches, UTF-8
+  ordering ranges, statement and request identity, bad contracts, model
+  locations, derived measures with several reads, and interrupted runs.
+- The host verifies editor selections and text, including both DuckDB
+  Arrow registration and SQLite relation SQL selected via TOML. An
+  external edit to an unopened dependency changes the diagnostics of a
+  dirty reader without replacing the reader's text. The test requires
+  a newly initialized client on each restart. The host creates a fresh
+  temporary workspace and profile outside the checkout. On POSIX, a
+  separate check pauses a replacement server's probe while a config edit
+  invalidates a running project preview. The restricted host checks that
+  Pietto does not start.
+- To check interpreter selection, use an isolated profile with the VSIX
+  and Microsoft's Python extension. Select a Python with Pietto, then run
+  `Pietto: Select Python Interpreter`. Check the suggested absolute path,
+  cancel and confirm the user setting is unchanged. Repeat and accept.
+  Check the persisted path, the language server status and a SQL preview.
+- Test the optional providers with `PIETTO_TEST_CLI` set to the absolute
+  path of a development CLI and `PIETTO_REQUIRE_TYPED=1`. This exercises
+  real signature, inlay, semantic-token and rename providers, including
+  an unsaved error and a proposed edit that leaves the source unchanged.
+  A released CLI exercises the missing-provider notice. A CLI with
+  `--index-advice` also exercises the index report and statement binding.
+- `npm run test:vsix` installs the package into a separate profile and
+  checks the loaded extension path. The archive must include both local
+  schemas, the TextMate grammar, snippets and runtime dependencies.
+
+To compare with the published compiler examples, follow the four
+[model binding setups](https://github.com/MianliWang/pietto/blob/v0.2.9/docs/models.md).
+For each target, preview `main.pietto`, inspect `by_ship_mode` and open
+`request.json` in that copy of the project. Compare the SQL with each
+CLI JSON document's `sql` field. Additivity belongs to a measure read,
+so a report must preserve separate reads even if they share a label.
+This check compiles the examples offline. It needs no database.
+
 ## Pietto 0.2.9 language sync
 
 The [Pietto 0.2.9 source](https://github.com/MianliWang/pietto/commit/478cdfa64b4dcbf9829940233e38f4fc3b5cf2ee)
