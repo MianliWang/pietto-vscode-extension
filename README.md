@@ -413,8 +413,9 @@ document, `pietto.project-relation-columns.v1`, which pietto 0.1.10 has.
   save of a `.pietto` file or `pietto.toml` of a root, when a `pietto.*`
   setting changes, and with **Pietto: Refresh Models** (the refresh button of
   the view). It never runs while you type or while the view is hidden. A root
-  runs one listing at a time. A new trigger stops the running one and drops
-  results from earlier saves.
+  runs one listing at a time. A refresh stops the running listing and hides
+  its old entries until the new listing arrives. Clicks from a previous
+  listing cannot open a declaration.
 
 The column view is alpha: until Pietto freezes its public formats, a Pietto
 release may change it. Output that the extension cannot read, such as an

@@ -199,6 +199,7 @@ export function activate(context: vscode.ExtensionContext) {
   const drop = (listing: Listing | undefined) => {
     if (!listing) return;
     listing.generation++;
+    listing.nodes = undefined;
     listing.source?.cancel();
   };
   const list = (root: string) => {
@@ -228,6 +229,9 @@ export function activate(context: vscode.ExtensionContext) {
     }).catch(error => output.appendLine(`Pietto Models: ${error}`));
   };
   const refreshModels = () => {
+    // This refresh supersedes any queued saves, including roots just removed.
+    scheduledModels.cancel();
+    savedRoots.clear();
     for (const listing of listings.values()) drop(listing);
     for (const root of configuredRoots()) list(root);
     modelsChanged.fire();
@@ -240,7 +244,10 @@ export function activate(context: vscode.ExtensionContext) {
     savedRoots.clear();
   });
   const refreshSavedRoot = (root: string) => {
-    drop(listings.get(root));
+    const listing = listings.get(root);
+    const hadNodes = listing?.nodes !== undefined;
+    drop(listing);
+    if (hadNodes) modelsChanged.fire();
     savedRoots.add(root);
     scheduledModels.schedule();
   };

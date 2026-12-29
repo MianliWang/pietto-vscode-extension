@@ -608,9 +608,11 @@ export async function run(): Promise<void> {
       for (const end = Date.now() + 2000; Date.now() < end; await sleep(10)) most = Math.max(most, explains()!.length);
       const last = await waitFor('the replacing held explain', () => { const found = explains()!; return found.length === 1 && found[0].pid !== first.pid && found[0]; }, 60_000);
       assert.equal(most, 1, 'Never two explain processes for one root.');
+      assert.ok(!(await modelNodes()).some(node => node.label === 'table active_items'), 'Refreshing hides the previous listing.');
       writeFileSync(release, '');
       await waitFor('the released explain to finish', () => explains()!.length === 0, 60_000);
-      assert.deepEqual(await modelNodes(), emitRelations([id]));
+      const restored = await listed('the refreshed relations', found => found.length === 3);
+      assert.deepEqual(restored, emitRelations([id]));
       await interpreter().update('pythonPath', undefined, vscode.ConfigurationTarget.Workspace);
       return {first: first.pid, last: last.pid, most};
     });
@@ -1013,10 +1015,11 @@ export async function run(): Promise<void> {
     await settings().update('projectRoots', ['sales'], vscode.ConfigurationTarget.WorkspaceFolder);
     await vscode.commands.executeCommand('pietto.models.focus');
     await vscode.commands.executeCommand('pietto.refreshModels');
-    const model = await waitFor('the purchases model', async () => {
+    const purchases = () => waitFor('the purchases model', async () => {
       const nodes = (await api.models.getChildren(sales) ?? []) as Node[];
       return nodes.find(node => node.label === 'model purchases');
     });
+    const model = await purchases();
     const measure = model.children!.find(node => node.label.startsWith('measure revenue:'))!;
     assert.equal(measure.children![1].description, 'purchase_key(id)');
     const click = async (node: Node) => {
@@ -1035,6 +1038,12 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand('pietto.refreshModels');
     await click(model);
     assert.equal(selected(), 'revenue');
+    const refreshed = await purchases();
+    assert.notEqual(refreshed, model);
+    await click(refreshed);
+    assert.equal(selected(), 'purchases');
+    await click(measure);
+    assert.equal(selected(), 'purchases');
     await settings().update('projectRoots', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
   });
 
